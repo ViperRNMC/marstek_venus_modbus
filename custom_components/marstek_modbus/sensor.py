@@ -721,6 +721,7 @@ class MarstekTotalSensor(MarstekSensor, RestoreSensor):
 
     # The last value accepted from the device in this run, to spot glitches.
     _last_read: StateType = None
+    _glitch_readings: int = 0
 
     @property
     def available(self) -> bool:
@@ -750,10 +751,16 @@ class MarstekTotalSensor(MarstekSensor, RestoreSensor):
             return
         last = self._last_read
         if self._is_glitch(value, last):
+            self._glitch_readings += 1
+            if self._glitch_readings >= 2:
+                self._last_read = value
+                self._attr_native_value = value
+                self._glitch_readings = 0
             _LOGGER.warning(
                 "Ignoring a drop for %s: %s after %s", self.entity_id, value, last
             )
             return
+        self._glitch_readings = 0
         self._last_read = value
         self._attr_native_value = value
 

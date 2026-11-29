@@ -55,7 +55,10 @@ def descriptions_for[D: MarstekEntityDescription](
             description = replace(description, **changes)
         if all(
             (component := getattr(device, component_name, None)) is not None
-            and field in type(component).declared_fields
+            and (
+                field in type(component).declared_fields
+                or isinstance(getattr(type(component), field, None), property)
+            )
             for component_name, field in required_fields(description)
         ):
             result.append(description)

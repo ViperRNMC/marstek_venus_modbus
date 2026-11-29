@@ -70,8 +70,16 @@ class Offgrid(VenusComponent):
     """The backup (off-grid) output."""
 
     ac_offgrid_voltage = gauge(32300, 0.1, signed=False, unit="V")
-    ac_offgrid_current = gauge(32301, 0.01, signed=False, unit="A")
     ac_offgrid_power = int32(32302, unit="W")
+
+    @property
+    def ac_offgrid_current(self) -> float | None:
+        """Calculate current from measured voltage and power."""
+        voltage = self.ac_offgrid_voltage
+        power = self.ac_offgrid_power
+        if voltage is None or power is None or voltage == 0:
+            return None
+        return round(power / voltage, 3)
 
 
 class EV3Offgrid(Offgrid):

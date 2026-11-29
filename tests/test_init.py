@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+import threading
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
@@ -25,6 +27,8 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.marstek_modbus.const import DOMAIN
+from custom_components.marstek_modbus.number import NUMBERS as NUMBER_DESCRIPTIONS
+from custom_components.marstek_modbus.config_flow import async_resolve_host
 from custom_components.marstek_modbus.diagnostics import (
     async_get_config_entry_diagnostics,
 )
@@ -103,6 +107,36 @@ async def test_enabling_an_entity_reads_its_register(
 
     assert state(hass, config_entry, "sensor", "battery_1_cell_2_voltage") == "3.302"
     assert (34019, 1) in {(event.address, event.count) for event in unit.read_events}
+
+
+async def test_charge_to_soc_number_stays_at_safe_minimum(
+    setup_integration: MockConfigEntry,
+) -> None:
+    """The charge target entity does not advertise values below 12 percent."""
+    number = setup_integration.runtime_data.device.control
+    description = next(
+        description
+        for description in NUMBER_DESCRIPTIONS
+        if description.key == "charge_to_soc"
+    )
+    assert description.native_min_value == 12
+
+
+async def test_host_resolution_runs_in_executor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hostname lookup is not executed in the event-loop thread."""
+    executor_threads: list[int] = []
+
+    def resolve(_host: str) -> str:
+        executor_threads.append(threading.get_ident())
+        return "192.0.2.10"
+
+    monkeypatch.setattr(socket, "gethostbyname", resolve)
+
+    resolved = await async_resolve_host("battery.example")
+
+    assert resolved == "192.0.2.10"
+    assert executor_threads
+    assert executor_threads[0] != threading.get_ident()
 
 
 async def test_select_writes_and_holds_the_written_option(
@@ -230,6 +264,33 @@ async def test_failing_sub_system_marks_only_its_entities(
 
     assert state(hass, entry, "sensor", "inverter_state") == STATE_UNAVAILABLE
     assert state(hass, entry, "sensor", "battery_power") == "-200"
+
+
+async def test_total_recovers_from_one_too_high_read(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    setup_integration: MockConfigEntry,
+    unit: MockModbusUnit,
+) -> None:
+    """A lifetime counter recovers after an isolated spike."""
+    entry = setup_integration
+    unit.holding[33000] = [0x0001, 0xD4C0, 0x0001, 0x86A0]
+    freezer.tick(timedelta(seconds=60))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    unit.holding[33000] = [750000 >> 16, 750000 & 0xFFFF, 0x0001, 0x86A0]
+    freezer.tick(timedelta(seconds=60))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    for hundredths in (120010, 120050, 120100):
+        unit.holding[33000] = [hundredths >> 16, hundredths & 0xFFFF, 0x0001, 0x86A0]
+        freezer.tick(timedelta(seconds=60))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    assert state(hass, entry, "sensor", "total_charging_energy") == "1201.0"
 
 
 async def test_later_component_timeout_preserves_successful_reads(

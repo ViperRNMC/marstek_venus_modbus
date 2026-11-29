@@ -143,6 +143,28 @@ async def test_alarm_status_reads_only_the_exposed_word(unit: MockModbusUnit) ->
     }
 
 
+async def test_offgrid_current_is_calculated(unit: MockModbusUnit) -> None:
+    """Off-grid current is power divided by voltage, not register 32301."""
+    unit.holding[32300] = 2300
+    unit.holding[32302] = 1000
+    device = VenusEV3(unit)
+
+    await device.async_poll(("offgrid",))
+
+    assert device.offgrid.ac_offgrid_current == 4.348
+
+
+async def test_offgrid_current_handles_zero_voltage(unit: MockModbusUnit) -> None:
+    """A missing or zero voltage cannot produce off-grid current."""
+    unit.holding[32300] = 0
+    unit.holding[32302] = 1000
+    device = VenusEV3(unit)
+
+    await device.async_poll(("offgrid",))
+
+    assert device.offgrid.ac_offgrid_current is None
+
+
 async def test_message_spacing(unit: MockModbusUnit) -> None:
     """The device asks for quiet between requests."""
     VenusEV3(unit)

@@ -24,6 +24,13 @@ _LOGGER = logging.getLogger(__name__)
 CONF_DEVICE_VERSION = "device_version"
 CONF_UNIT_ID = "unit_id"
 
+
+async def async_resolve_host(host: str) -> str:
+    """Resolve a hostname outside Home Assistant's event loop."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, socket.gethostbyname, host)
+
+
 # Schema constants for reusable form definitions
 SCHEMA_HOST_BASE = vol.Schema(
     {
@@ -92,9 +99,9 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     errors=errors,
                 )
 
-            # Validate the host by resolving it to an IP address
+            # Resolve hostnames off the event loop.
             try:
-                socket.gethostbyname(host)
+                await async_resolve_host(host)
             except (socket.gaierror, TypeError):
                 errors["base"] = "invalid_host"
             else:
