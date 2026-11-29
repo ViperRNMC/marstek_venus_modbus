@@ -133,9 +133,23 @@ class MarstekWritableEntity(MarstekEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        if (
-            self._written_at is not None
-            and monotonic() - self._written_at >= WRITE_SETTLE_SECONDS
-        ):
+        if self._written_at is not None and self._write_read_back():
             self._written_at = None
         super()._handle_coordinator_update()
+
+    def _write_read_back(self) -> bool:
+        """Whether the field has been read since the write settled.
+
+        Time alone is not enough: an update from another sub-system can land
+        before this one is read back, and would show the stale value.
+        """
+        assert self._written_at is not None
+        if monotonic() - self._written_at < WRITE_SETTLE_SECONDS:
+            return False
+        component = self.entity_description.component
+        if component not in self.coordinator.polled:
+            return True
+        read_at = self.coordinator.read_at.get(component)
+        return (
+            read_at is not None and read_at - self._written_at >= WRITE_SETTLE_SECONDS
+        )
