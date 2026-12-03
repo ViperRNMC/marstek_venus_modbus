@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field as dataclass_field
 from datetime import timedelta
 from functools import partial
 from time import monotonic
@@ -27,7 +28,37 @@ POST_WRITE_REFRESH_SECONDS = 3.5
 TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 60.0
 PARTIAL_TIMEOUT_RECOVERY_THRESHOLD = 3
 
+# The sub-systems a write moves, read until their power readings settle rather
+# than left to the next poll. Measured on a Venus E 3.0: the hardware starts
+# moving ~0.8s after a write and settles in 3.5-5s, but waking from standby can
+# take 9.6s, so the budget has to outlast that.
+WRITE_EFFECTS: dict[str, tuple[str, ...]] = {"control": ("grid", "battery")}
+TRACKED_FIELDS = (("grid", "ac_power"), ("battery", "battery_power"))
+TRACK_FIRST_READ_SECONDS = 0.75
+TRACK_INTERVAL_SECONDS = 0.5
+TRACK_BUDGET_SECONDS = 12.0
+# Settled means held within a band for this long: live readings jitter ~1.5%
+# while the inverter holds steady, so equality would never be reached.
+TRACK_STABLE_SECONDS = 2.0
+TRACK_STABLE_TOLERANCE = 0.03
+TRACK_STABLE_MIN_BAND = 2.0
+
 type MarstekConfigEntry = ConfigEntry[MarstekCoordinator]
+
+
+@dataclass
+class _Tracking:
+    """One run of following the readings a write moves."""
+
+    components: tuple[str, ...]
+    started: float
+    # The value of each tracked (component, field) before the write.
+    baseline: dict[tuple[str, str], float | None]
+    windows: dict[tuple[str, str], list[tuple[float, float]]] = dataclass_field(
+        default_factory=dict
+    )
+    moved: set[tuple[str, str]] = dataclass_field(default_factory=set)
+    cancel: Callable[[], None] | None = None
 
 
 def scan_intervals(options: Mapping[str, Any]) -> dict[str, int]:
@@ -73,8 +104,13 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._last_timeout_recovery: float | None = None
         self._refresh_cancels: dict[str, Callable[[], None]] = {}
         self._pending_rs485_write: tuple[int, object] | None = None
+        self._tracking: _Tracking | None = None
+        # The last value written to each (component, field), and when.
+        self._written: dict[tuple[str, str], tuple[Any, float]] = {}
         # Sub-systems whose last read failed.
         self.failed: set[str] = set()
+        # When the last successful read of each sub-system started.
+        self.read_at: dict[str, float] = {}
         self.set_scan_intervals(scan_intervals(entry.options))
         entry.async_on_unload(self._cancel_refreshes)
 
@@ -89,7 +125,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self.update_interval = timedelta(seconds=min(self._intervals.values()))
 
     async def _async_update_data(self) -> None:
-        now = monotonic()
+        now = started = monotonic()
         assert self.update_interval is not None
         # Half a tick of slack, so a tick that fires a little early still counts.
         slack = self.update_interval.total_seconds() / 2
@@ -183,24 +219,37 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             ) from ExceptionGroup("every sub-system failed", errors)
         for group in due:
             self._last_polled[group] = now
-        self._record(report)
+        self._record(report, started)
 
-    def _record(self, report: UpdateReport) -> None:
+    def _record(self, report: UpdateReport, started: float) -> None:
         for name in sorted(report.failed.keys() - self.failed):
             _LOGGER.warning("Failed to read %s: %s", name, report.failed[name])
         self.failed -= report.updated
         self.failed |= report.failed.keys()
+        for name in report.updated:
+            self.read_at[name] = started
 
     async def async_write(self, component: str, field: str, value: Any) -> None:
         """Write a field, then read its sub-system back once the device settles."""
+        sub_system = getattr(self.device, component)
+        # What the battery was last told: the cache, unless a newer write has
+        # not been read back yet.
+        previous = getattr(sub_system, field, None)
+        written = self._written.get((component, field))
+        if written is not None and written[1] >= self.read_at.get(component, 0.0):
+            previous = written[0]
         try:
-            await getattr(self.device, component).write(field, value)
+            await sub_system.write(field, value)
         except ModbusError as err:
             raise HomeAssistantError(f"Error writing {field}: {err}") from err
+        self._written[(component, field)] = (value, monotonic())
         if component in self.polled:
             if component == "control" and field == "rs485_control_mode":
                 self._pending_rs485_write = (value, object())
             self._schedule_component_refresh(component)
+        # Rewriting the value the battery already reports moves nothing.
+        if value != previous:
+            self._start_tracking(component)
 
     @callback
     def _schedule_component_refresh(self, component: str) -> None:
@@ -218,6 +267,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
     async def _async_refresh_component(self, component: str, _now: Any) -> None:
         self._refresh_cancels.pop(component, None)
         pending = self._pending_rs485_write if component == "control" else None
+        started = monotonic()
         try:
             report = await self.device.async_poll((component,))
         except ModbusError as err:
@@ -236,8 +286,105 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                     pending[0],
                     actual,
                 )
-        self._record(report)
+        self._record(report, started)
         self.async_update_listeners()
+
+    def _reading(self, component: str, field: str) -> float | None:
+        value = getattr(getattr(self.device, component), field, None)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return value
+
+    @callback
+    def _start_tracking(self, component: str) -> None:
+        self._stop_tracking()
+        components = tuple(
+            name for name in WRITE_EFFECTS.get(component, ()) if name in self.polled
+        )
+        tracked = [
+            (name, field)
+            for name, field in TRACKED_FIELDS
+            if name in components
+            and field in getattr(self.device, name).resolved_fields
+        ]
+        if not tracked:
+            return
+        tracking = _Tracking(
+            components=components,
+            started=monotonic(),
+            baseline={key: self._reading(*key) for key in tracked},
+        )
+        self._tracking = tracking
+        self._schedule_track(tracking, TRACK_FIRST_READ_SECONDS)
+
+    @callback
+    def _schedule_track(self, tracking: _Tracking, delay: float) -> None:
+        tracking.cancel = async_call_later(
+            self.hass,
+            delay,
+            HassJob(partial(self._async_track, tracking), cancel_on_shutdown=True),
+        )
+
+    async def _async_track(self, tracking: _Tracking, _now: Any) -> None:
+        tracking.cancel = None
+        if self._tracking is not tracking:
+            return
+        started = monotonic()
+        try:
+            report = await self.device.async_poll(tracking.components)
+        except ModbusError as err:
+            _LOGGER.debug("Following the readings after a write failed: %s", err)
+            if self._tracking is tracking:
+                self._tracking = None
+            return
+        self._record(report, started)
+        self.async_update_listeners()
+        if self._tracking is not tracking:
+            return  # a newer write took over while this read was in flight
+        now = monotonic()
+        # Settled once something has moved and everything holds steady. A
+        # reading that never moves is not waited for, but nothing having moved
+        # yet is: the inverter may still be waking from standby.
+        steady = [self._holds_steady(tracking, key, now) for key in tracking.baseline]
+        elapsed = now - tracking.started
+        if tracking.moved and all(steady):
+            _LOGGER.debug("Readings settled %.1fs after the write", elapsed)
+        elif elapsed >= TRACK_BUDGET_SECONDS:
+            _LOGGER.debug("Readings still moving %.1fs after the write", elapsed)
+        else:
+            self._schedule_track(tracking, TRACK_INTERVAL_SECONDS)
+            return
+        self._tracking = None
+
+    def _holds_steady(
+        self, tracking: _Tracking, key: tuple[str, str], now: float
+    ) -> bool:
+        value = self._reading(*key)
+        if value is None:
+            return False
+        window = tracking.windows.setdefault(key, [])
+        window.append((now, value))
+        # Keep one sample older than the window, so the window spans it.
+        while len(window) >= 2 and now - window[1][0] >= TRACK_STABLE_SECONDS:
+            window.pop(0)
+        band = max(TRACK_STABLE_MIN_BAND, abs(value) * TRACK_STABLE_TOLERANCE)
+        start = tracking.baseline[key]
+        # Judged against the same band, so jitter is not read as a real change.
+        if start is None or abs(value - start) > max(
+            band, abs(start) * TRACK_STABLE_TOLERANCE
+        ):
+            tracking.moved.add(key)
+        values = [reading for _, reading in window]
+        return (
+            now - window[0][0] >= TRACK_STABLE_SECONDS
+            and max(values) - min(values) <= band
+        )
+
+    @callback
+    def _stop_tracking(self) -> None:
+        if self._tracking is not None and self._tracking.cancel is not None:
+            self._tracking.cancel()
+        self._tracking = None
 
     @callback
     def _cancel_refreshes(self) -> None:
@@ -245,3 +392,4 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             cancel()
         self._refresh_cancels.clear()
         self._pending_rs485_write = None
+        self._stop_tracking()
