@@ -365,6 +365,11 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
     MarstekSensorEntityDescription(
         key="ac_offgrid_current",
         component="offgrid",
+        field="ac_offgrid_current",
+        requires=(
+            ("offgrid", "ac_offgrid_voltage"),
+            ("offgrid", "ac_offgrid_power"),
+        ),
         device_class=SensorDeviceClass.CURRENT,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,

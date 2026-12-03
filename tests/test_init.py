@@ -109,6 +109,29 @@ async def test_enabling_an_entity_reads_its_register(
     assert (34019, 1) in {(event.address, event.count) for event in unit.read_events}
 
 
+async def test_calculated_offgrid_current_enables_source_registers(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_get_unit: None,
+    unit: MockModbusUnit,
+) -> None:
+    """Enabling a calculated entity restricts its source fields, not the property."""
+    er.async_get(hass).async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{config_entry.entry_id}_ac_offgrid_current",
+        config_entry=config_entry,
+        disabled_by=None,
+    )
+    unit.holding[32300] = 2300
+    unit.holding[32302] = 460
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert state(hass, config_entry, "sensor", "ac_offgrid_current") == "2.0"
+
+
 async def test_charge_to_soc_number_stays_at_safe_minimum(
     setup_integration: MockConfigEntry,
 ) -> None:
