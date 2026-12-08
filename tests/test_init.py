@@ -28,6 +28,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.marstek_modbus.const import DOMAIN
 from custom_components.marstek_modbus.number import NUMBERS as NUMBER_DESCRIPTIONS
+from custom_components.marstek_modbus import config_flow as config_flow_module
 from custom_components.marstek_modbus.config_flow import async_resolve_host
 from custom_components.marstek_modbus.diagnostics import (
     async_get_config_entry_diagnostics,
@@ -614,6 +615,39 @@ async def test_polling_options_apply_at_once(
     )
 
     assert setup_integration.runtime_data.update_interval == timedelta(seconds=5)
+
+
+async def test_connection_options_correct_device_model(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An existing entry can switch from E v1/v2 to E v3 without re-adding it."""
+    hass.config_entries.async_update_entry(
+        setup_integration,
+        data={**setup_integration.data, "device_version": "E v1/v2"},
+    )
+    monkeypatch.setattr(
+        config_flow_module,
+        "async_test_modbus_connection",
+        AsyncMock(return_value=None),
+    )
+
+    result = await hass.config_entries.options.async_init(setup_integration.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "connection"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "host": "192.168.1.50",
+            "port": 502,
+            "unit_id": 1,
+            "device_version": "E v3",
+        },
+    )
+
+    assert setup_integration.data["device_version"] == "E v3"
 
 
 async def test_unload(hass: HomeAssistant, setup_integration: MockConfigEntry) -> None:

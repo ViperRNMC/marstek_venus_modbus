@@ -10,6 +10,16 @@
           "unit_id": "Unit-ID",
           "device_version": "Apparaatversie"
         }
+      },
+      "reconfigure": {
+        "title": "Marstek Venus Modbus opnieuw configureren",
+        "description": "Corrigeer de apparaatversie of wijzig de Modbus TCP-verbinding",
+        "data": {
+          "host": "IP-adres",
+          "port": "Poort",
+          "unit_id": "Unit-ID",
+          "device_version": "Apparaatversie"
+        }
       }
     },
     "error": {
@@ -74,7 +84,8 @@
         "data": {
           "host": "IP-adres",
           "port": "Poort",
-          "unit_id": "Unit-ID"
+          "unit_id": "Unit-ID",
+          "device_version": "Apparaatversie"
         }
       }
     }

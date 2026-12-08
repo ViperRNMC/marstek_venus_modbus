@@ -10,6 +10,16 @@
           "unit_id": "Unit ID",
           "device_version": "Device Version"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Marstek Venus Modbus",
+        "description": "Correct the device model or change the Modbus TCP connection",
+        "data": {
+          "host": "IP Address",
+          "port": "Port",
+          "unit_id": "Unit ID",
+          "device_version": "Device Version"
+        }
       }
     },
     "error": {
@@ -70,7 +80,8 @@
         "data": {
           "host": "IP Address",
           "port": "Port",
-          "unit_id": "Unit ID"
+          "unit_id": "Unit ID",
+          "device_version": "Device Version"
         }
       }
     }
