@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
@@ -27,6 +28,8 @@ _LOGGER = logging.getLogger(__name__)
 POST_WRITE_REFRESH_SECONDS = 3.5
 TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 60.0
 PARTIAL_TIMEOUT_RECOVERY_THRESHOLD = 3
+RECONNECT_PROBE_ATTEMPTS = 3
+RECONNECT_PROBE_DELAY_SECONDS = 0.3
 
 # Repair issue reported in the device health panel when the battery is unreachable.
 CONNECTION_LOST_ISSUE_KEY = "connection_lost"
@@ -127,6 +130,33 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         if registry.async_get_issue(DOMAIN, self._connection_lost_issue_id()) is not None:
             registry.async_delete(DOMAIN, self._connection_lost_issue_id())
 
+
+    async def _hard_reconnect(self) -> None:
+        """Drop the link, then verify the link with a single cheap read.
+
+        The link reconnects lazily on the next request, so this is an explicit
+        liveness probe: one read of the battery sub-system after a fresh
+        connection, retried a few times. Raises ``ModbusTimeoutError`` if the
+        battery still does not answer.
+        """
+        try:
+            await self.device.modbus_unit.disconnect()
+        except Exception as disconnect_err:
+            _LOGGER.debug("Disconnect before reconnect failed: %s", disconnect_err)
+        for attempt in range(1, RECONNECT_PROBE_ATTEMPTS + 1):
+            try:
+                await self.device.battery.async_update()
+                return
+            except ModbusError as err:
+                _LOGGER.debug(
+                    "Liveness probe attempt %d failed: %s", attempt, err
+                )
+            if attempt < RECONNECT_PROBE_ATTEMPTS:
+                await asyncio.sleep(RECONNECT_PROBE_DELAY_SECONDS)
+        raise ModbusTimeoutError(
+            f"Battery did not answer after reconnect: {self.config_entry.title}"
+        )
+
     async def _async_update_data(self) -> None:
         now = monotonic()
         assert self.update_interval is not None
@@ -162,11 +192,11 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             ):
                 self._last_timeout_recovery = now
                 try:
-                    await self.device.modbus_unit.disconnect()
-                except Exception as disconnect_err:
+                    await self._hard_reconnect()
+                except ModbusError as probe_err:
                     _LOGGER.debug(
-                        "Disconnect after clustered Modbus timeouts failed: %s",
-                        disconnect_err,
+                        "Liveness probe after clustered Modbus timeouts failed: %s",
+                        probe_err,
                     )
                 try:
                     report = await self.device.async_poll(timed_out, report=report)
@@ -197,9 +227,12 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
             self._last_timeout_recovery = now
             try:
-                await self.device.modbus_unit.disconnect()
-            except Exception as disconnect_err:
-                _LOGGER.debug("Disconnect after Modbus timeout failed: %s", disconnect_err)
+                await self._hard_reconnect()
+            except ModbusError as probe_err:
+                self._report_connection_lost(probe_err)
+                raise UpdateFailed(
+                    f"Error talking to the battery after reconnect: {probe_err}"
+                ) from probe_err
             try:
                 report = await self.device.async_poll(names)
             except ModbusError as retry_err:
