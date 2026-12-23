@@ -811,5 +811,11 @@
         "name": "Fabrieksinstellingen Herstellen"
       }
     }
+  },
+  "issues": {
+    "connection_lost": {
+      "title": "Verbinding met {title} verloren",
+      "description": "De batterij op {host}:{port} reageert niet meer. De integratie probeert in de achtergrond opnieuw; controleer de stroomvoorziening en de netwerkverbinding."
+    }
   }
 }

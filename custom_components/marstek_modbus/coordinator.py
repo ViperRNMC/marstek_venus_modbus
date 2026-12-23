@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from modbus_connection import ModbusError, ModbusTimeoutError
 from modbus_connection.model import UpdateReport
@@ -26,6 +27,9 @@ _LOGGER = logging.getLogger(__name__)
 POST_WRITE_REFRESH_SECONDS = 3.5
 TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 60.0
 PARTIAL_TIMEOUT_RECOVERY_THRESHOLD = 3
+
+# Repair issue reported in the device health panel when the battery is unreachable.
+CONNECTION_LOST_ISSUE_KEY = "connection_lost"
 
 type MarstekConfigEntry = ConfigEntry[MarstekCoordinator]
 
@@ -87,6 +91,41 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         """Poll the "high" and "low" groups at these intervals in seconds."""
         self._intervals = dict(intervals)
         self.update_interval = timedelta(seconds=min(self._intervals.values()))
+
+
+    def _connection_lost_issue_id(self) -> str:
+        """Return the issue id for this entry's connection-lost repair issue."""
+        return f"{self.config_entry.entry_id}_{CONNECTION_LOST_ISSUE_KEY}"
+
+    def _report_connection_lost(self, err: Exception) -> None:
+        """Log a warning and open the health-panel repair issue."""
+        _LOGGER.warning(
+            "Cannot reach the battery (%s at %s:%s): %s",
+            self.config_entry.title,
+            self.config_entry.data.get("host"),
+            self.config_entry.data.get("port"),
+            err,
+        )
+        registry = ir.async_get(self.hass)
+        registry.async_get_or_create(
+            DOMAIN,
+            self._connection_lost_issue_id(),
+            is_fixable=False,
+            is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="connection_lost",
+            translation_placeholders={
+                "title": self.config_entry.title,
+                "host": str(self.config_entry.data.get("host")),
+                "port": str(self.config_entry.data.get("port")),
+            },
+        )
+
+    def _clear_connection_lost(self) -> None:
+        """Remove the repair issue when the battery answers again."""
+        registry = ir.async_get(self.hass)
+        if registry.async_get_issue(DOMAIN, self._connection_lost_issue_id()) is not None:
+            registry.async_delete(DOMAIN, self._connection_lost_issue_id())
 
     async def _async_update_data(self) -> None:
         now = monotonic()
@@ -154,6 +193,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 and now - self._last_timeout_recovery
                 < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
             ):
+                self._report_connection_lost(err)
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
             self._last_timeout_recovery = now
             try:
@@ -163,6 +203,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             try:
                 report = await self.device.async_poll(names)
             except ModbusError as retry_err:
+                self._report_connection_lost(retry_err)
                 raise UpdateFailed(
                     f"Error talking to the battery after reconnect: {retry_err}"
                 ) from retry_err
@@ -175,15 +216,18 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 len(report.failed),
             )
         except ModbusError as err:
+            self._report_connection_lost(err)
             raise UpdateFailed(f"Error talking to the battery: {err}") from err
         if not report.updated:
             errors = list(report.failed.values())
+            self._report_connection_lost(errors[0])
             raise UpdateFailed(
                 f"No sub-system answered: {errors[0]}"
             ) from ExceptionGroup("every sub-system failed", errors)
         for group in due:
             self._last_polled[group] = now
         self._record(report)
+        self._clear_connection_lost()
 
     def _record(self, report: UpdateReport) -> None:
         for name in sorted(report.failed.keys() - self.failed):
