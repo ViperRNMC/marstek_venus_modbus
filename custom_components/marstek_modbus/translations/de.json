@@ -807,5 +807,11 @@
         "name": "Werkseinstellungen"
       }
     }
+  },
+  "issues": {
+    "connection_lost": {
+      "title": "Verbindung zu {title} verloren",
+      "description": "Der Akku auf {host}:{port} antwortet nicht mehr. Die Integration versucht im Hintergrund weiter; prüfe Stromversorgung und Netzwerkverbindung."
+    }
   }
 }

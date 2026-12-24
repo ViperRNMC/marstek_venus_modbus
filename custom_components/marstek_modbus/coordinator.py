@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
@@ -13,6 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from modbus_connection import ModbusError, ModbusTimeoutError
 from modbus_connection.model import UpdateReport
@@ -26,6 +28,11 @@ _LOGGER = logging.getLogger(__name__)
 POST_WRITE_REFRESH_SECONDS = 3.5
 TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 60.0
 PARTIAL_TIMEOUT_RECOVERY_THRESHOLD = 3
+RECONNECT_PROBE_ATTEMPTS = 3
+RECONNECT_PROBE_DELAY_SECONDS = 0.3
+
+# Repair issue reported in the device health panel when the battery is unreachable.
+CONNECTION_LOST_ISSUE_KEY = "connection_lost"
 
 type MarstekConfigEntry = ConfigEntry[MarstekCoordinator]
 
@@ -88,6 +95,68 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._intervals = dict(intervals)
         self.update_interval = timedelta(seconds=min(self._intervals.values()))
 
+
+    def _connection_lost_issue_id(self) -> str:
+        """Return the issue id for this entry's connection-lost repair issue."""
+        return f"{self.config_entry.entry_id}_{CONNECTION_LOST_ISSUE_KEY}"
+
+    def _report_connection_lost(self, err: Exception) -> None:
+        """Log a warning and open the health-panel repair issue."""
+        _LOGGER.warning(
+            "Cannot reach the battery (%s at %s:%s): %s",
+            self.config_entry.title,
+            self.config_entry.data.get("host"),
+            self.config_entry.data.get("port"),
+            err,
+        )
+        registry = ir.async_get(self.hass)
+        registry.async_get_or_create(
+            DOMAIN,
+            self._connection_lost_issue_id(),
+            is_fixable=False,
+            is_persistent=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="connection_lost",
+            translation_placeholders={
+                "title": self.config_entry.title,
+                "host": str(self.config_entry.data.get("host")),
+                "port": str(self.config_entry.data.get("port")),
+            },
+        )
+
+    def _clear_connection_lost(self) -> None:
+        """Remove the repair issue when the battery answers again."""
+        registry = ir.async_get(self.hass)
+        if registry.async_get_issue(DOMAIN, self._connection_lost_issue_id()) is not None:
+            registry.async_delete(DOMAIN, self._connection_lost_issue_id())
+
+
+    async def _hard_reconnect(self) -> None:
+        """Drop the link, then verify the link with a single cheap read.
+
+        The link reconnects lazily on the next request, so this is an explicit
+        liveness probe: one read of the battery sub-system after a fresh
+        connection, retried a few times. Raises ``ModbusTimeoutError`` if the
+        battery still does not answer.
+        """
+        try:
+            await self.device.modbus_unit.disconnect()
+        except Exception as disconnect_err:
+            _LOGGER.debug("Disconnect before reconnect failed: %s", disconnect_err)
+        for attempt in range(1, RECONNECT_PROBE_ATTEMPTS + 1):
+            try:
+                await self.device.battery.async_update()
+                return
+            except ModbusError as err:
+                _LOGGER.debug(
+                    "Liveness probe attempt %d failed: %s", attempt, err
+                )
+            if attempt < RECONNECT_PROBE_ATTEMPTS:
+                await asyncio.sleep(RECONNECT_PROBE_DELAY_SECONDS)
+        raise ModbusTimeoutError(
+            f"Battery did not answer after reconnect: {self.config_entry.title}"
+        )
+
     async def _async_update_data(self) -> None:
         now = monotonic()
         assert self.update_interval is not None
@@ -123,11 +192,11 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             ):
                 self._last_timeout_recovery = now
                 try:
-                    await self.device.modbus_unit.disconnect()
-                except Exception as disconnect_err:
+                    await self._hard_reconnect()
+                except ModbusError as probe_err:
                     _LOGGER.debug(
-                        "Disconnect after clustered Modbus timeouts failed: %s",
-                        disconnect_err,
+                        "Liveness probe after clustered Modbus timeouts failed: %s",
+                        probe_err,
                     )
                 try:
                     report = await self.device.async_poll(timed_out, report=report)
@@ -154,15 +223,20 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 and now - self._last_timeout_recovery
                 < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
             ):
+                self._report_connection_lost(err)
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
             self._last_timeout_recovery = now
             try:
-                await self.device.modbus_unit.disconnect()
-            except Exception as disconnect_err:
-                _LOGGER.debug("Disconnect after Modbus timeout failed: %s", disconnect_err)
+                await self._hard_reconnect()
+            except ModbusError as probe_err:
+                self._report_connection_lost(probe_err)
+                raise UpdateFailed(
+                    f"Error talking to the battery after reconnect: {probe_err}"
+                ) from probe_err
             try:
                 report = await self.device.async_poll(names)
             except ModbusError as retry_err:
+                self._report_connection_lost(retry_err)
                 raise UpdateFailed(
                     f"Error talking to the battery after reconnect: {retry_err}"
                 ) from retry_err
@@ -175,15 +249,18 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 len(report.failed),
             )
         except ModbusError as err:
+            self._report_connection_lost(err)
             raise UpdateFailed(f"Error talking to the battery: {err}") from err
         if not report.updated:
             errors = list(report.failed.values())
+            self._report_connection_lost(errors[0])
             raise UpdateFailed(
                 f"No sub-system answered: {errors[0]}"
             ) from ExceptionGroup("every sub-system failed", errors)
         for group in due:
             self._last_polled[group] = now
         self._record(report)
+        self._clear_connection_lost()
 
     def _record(self, report: UpdateReport) -> None:
         for name in sorted(report.failed.keys() - self.failed):

@@ -1,4 +1,4 @@
-from .venus import VenusA, VenusD, VenusDevice, VenusEV3, VenusEV12
+from .venus import VenusA, VenusD, VenusDevice, VenusEV3, VenusEV12, VenusEmax
 
 # Integration domain name
 DOMAIN = "marstek_modbus"
@@ -21,6 +21,7 @@ DEFAULT_SCAN_INTERVALS = {
 MODELS: dict[str, type[VenusDevice]] = {
     "E v1/v2": VenusEV12,
     "E v3": VenusEV3,
+    "E Max": VenusEmax,
     "D": VenusD,
     "A": VenusA,
 }

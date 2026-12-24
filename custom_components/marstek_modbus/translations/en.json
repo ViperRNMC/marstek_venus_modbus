@@ -565,7 +565,6 @@
       "mppt4_power": {
         "name": "MPPT4 Power"
       },
-
       "bluetooth_status": {
         "name": "Bluetooth Status",
         "state": {
@@ -582,16 +581,15 @@
         "name": "Modbus Connection"
       },
       "wifi_status": {
-        "name": "WiFi Status" 
+        "name": "WiFi Status"
       },
       "cloud_status": {
-        "name": "Cloud Status" 
+        "name": "Cloud Status"
       },
       "discharge_limit_mode": {
-        "name": "Discharge Limit" 
+        "name": "Discharge Limit"
       }
     },
-
     "select": {
       "user_work_mode": {
         "name": "User Work Mode",
@@ -686,7 +684,6 @@
         }
       }
     },
-
     "switch": {
       "backup_function": {
         "name": "Backup Function"
@@ -753,7 +750,6 @@
       "schedule_6_start": {
         "name": "Schedule 6 Start"
       },
-
       "schedule_1_end": {
         "name": "Schedule 1 End"
       },
@@ -798,6 +794,12 @@
       "factory_reset": {
         "name": "Factory Reset"
       }
+    }
+  },
+  "issues": {
+    "connection_lost": {
+      "title": "Connection to {title} lost",
+      "description": "The battery at {host}:{port} stopped responding. The integration will keep retrying in the background; check the power supply and the network connection."
     }
   }
 }
