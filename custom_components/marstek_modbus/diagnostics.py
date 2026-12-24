@@ -35,6 +35,7 @@ async def async_get_config_entry_diagnostics(
     return {
         "device_version": entry.data.get("device_version"),
         "last_update_success": coordinator.last_update_success,
+        "last_successful_update": coordinator.last_success,
         "failed": sorted(coordinator.failed),
         "registers": registers,
     }

@@ -684,11 +684,10 @@ async def test_diagnostics_leave_out_the_mac_address(
 @pytest.mark.parametrize(
     ("device_version", "expected"),
     [
-        # The counts the YAML register maps defined, plus the connection sensor.
         (
             "E v1/v2",
             {
-                "sensor": 44,
+                "sensor": 45,
                 "binary_sensor": 4,
                 "select": 9,
                 "switch": 8,
@@ -699,7 +698,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "E v3",
             {
-                "sensor": 60,
+                "sensor": 61,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
@@ -710,7 +709,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "D",
             {
-                "sensor": 127,
+                "sensor": 128,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
@@ -721,7 +720,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "A",
             {
-                "sensor": 139,
+                "sensor": 140,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,

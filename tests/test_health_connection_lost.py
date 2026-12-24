@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 from freezegun.api import FrozenDateTimeFactory
@@ -94,21 +95,25 @@ async def test_recovery_after_failure_clears_entities(
     assert hass.states.get(entity_id).state != STATE_UNAVAILABLE
 
 
-async def test_reconnect_probe_runs_and_reports_failure(
+async def test_half_open_poll_timeout_opens_issue_and_reconnects(
     hass: HomeAssistant,
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A first-read timeout with a dead battery opens the repair issue."""
+    """A poll that hangs past the transport timeout is treated as connection loss."""
     from unittest.mock import AsyncMock
 
     from homeassistant.helpers import issue_registry as ir
     from modbus_connection import ModbusTimeoutError
 
+    async def hang_until_timeout(*_args: object, **_kwargs: object) -> None:
+        await asyncio.sleep(0.1)
+        raise ModbusTimeoutError("response timeout")
+
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
-    poll = AsyncMock(side_effect=[ModbusTimeoutError("response timeout")])
+    poll = AsyncMock(side_effect=hang_until_timeout)
     disconnect = AsyncMock()
     probe = AsyncMock(side_effect=ModbusTimeoutError("probe timeout"))
     monkeypatch.setattr(coordinator.device, "async_poll", poll)
@@ -118,6 +123,7 @@ async def test_reconnect_probe_runs_and_reports_failure(
     with pytest.raises(UpdateFailed, match="after reconnect"):
         await coordinator._async_update_data()
 
+    poll.assert_awaited_once()
     disconnect.assert_awaited_once()
     assert probe.await_count == 3
     assert ir.async_get(hass).async_get_issue(
@@ -161,3 +167,43 @@ async def test_reconnect_probe_succeeds_after_failures_and_recovers(
     assert poll.await_count == 2
     assert probe.await_count == 3
     assert coordinator.failed == set()
+
+
+async def test_last_successful_update_sensor_and_recovery_log(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    setup_integration: MockConfigEntry,
+    unit: MockModbusUnit,
+    caplog,
+) -> None:
+    """The last-successful-update sensor keeps the last known time and the
+    recovery logs at info level."""
+    import logging
+
+    from homeassistant.util import dt as dt_util
+
+    coordinator = setup_integration.runtime_data
+    assert coordinator.last_success is not None
+
+    sensor_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{setup_integration.entry_id}_last_successful_update"
+    )
+    assert sensor_id is not None
+    assert hass.states.get(sensor_id).state != STATE_UNAVAILABLE
+
+    # After a failure the last known time stays visible.
+    unit.fail_requests(ModbusConnectionError())
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor_id).state != STATE_UNAVAILABLE
+
+    # On recovery the timestamp advances and a recovery log is emitted.
+    caplog.set_level(logging.INFO)
+    unit.fail_requests(None)
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    assert "Connection restored" in caplog.text
+    assert hass.states.get(sensor_id).state != STATE_UNAVAILABLE

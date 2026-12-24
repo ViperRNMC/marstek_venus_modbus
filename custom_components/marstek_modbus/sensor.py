@@ -677,6 +677,15 @@ def descriptions(device: VenusDevice) -> list[MarstekSensorEntityDescription]:
     return descriptions_for(device, SENSORS, OVERRIDES)
 
 
+LAST_SUCCESS_DESCRIPTION = MarstekSensorEntityDescription(
+    key="last_successful_update",
+    component="",
+    entity_category=EntityCategory.DIAGNOSTIC,
+    device_class=SensorDeviceClass.TIMESTAMP,
+    icon="mdi:clock-check-outline",
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: MarstekConfigEntry,
@@ -693,6 +702,23 @@ async def async_setup_entry(
         )(coordinator, description)
         for description in descriptions(coordinator.device)
     )
+    async_add_entities([MarstekLastSuccessSensor(coordinator, LAST_SUCCESS_DESCRIPTION)])
+
+
+class MarstekLastSuccessSensor(MarstekEntity, SensorEntity):
+    """When the battery last answered — tracks the full loss/recovery cycle."""
+
+    entity_description: MarstekSensorEntityDescription
+
+    @property
+    def native_value(self) -> object:
+        """Return the datetime of the last successful poll."""
+        return self.coordinator.last_success
+
+    @property
+    def available(self) -> bool:
+        """Available only once the battery has answered at least once."""
+        return self.coordinator.last_success is not None
 
 
 class MarstekSensor(MarstekEntity, SensorEntity):
