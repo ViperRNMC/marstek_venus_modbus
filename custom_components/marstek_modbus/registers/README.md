@@ -8,9 +8,13 @@ Add a section per model following the structure below.
 
 ---
 
-## Venus E Gen 3.0 (e_v3.yaml)
+# Venus E Max evidence
 
-Hardware tested: Marstek Venus E v3, firmware V148.
+The Venus E Max uses the observed E v3 register layout in the supplied report and dump. Port 502 / unit ID 1 were confirmed. Observed E Max-specific values include a native cycle count at register 34003 and maximum charge/discharge power of 3600 W at registers 44002/44003. The dump reports occasional no-response reads; avoid assuming a large contiguous block read is safe where unsupported addresses may be crossed.
+
+Sources: GitHub issue #315 comment with [venus_dump.json](https://github.com/user-attachments/files/36723668/venus_dump.json) and [venus_report.md](https://github.com/user-attachments/files/36723669/venus_report.md).
+
+## Venus E Gen 3.0 (e_v3.yaml)
 
 | Register | Notes |
 |----------|-------|

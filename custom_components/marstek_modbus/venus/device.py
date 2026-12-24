@@ -148,6 +148,10 @@ class VenusEV3(VenusDevice):
         self.pack_1 = PackCells16(unit, index=1)
 
 
+class VenusEmax(VenusEV3):
+    """A Venus E Max, using the observed E v3 register layout."""
+
+
 class VenusD(VenusDevice):
     """A Venus D: up to six 16-cell packs, cell voltages for the first four."""
 

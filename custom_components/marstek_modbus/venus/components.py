@@ -43,6 +43,7 @@ class Battery(VenusComponent):
 
 class EV3Battery(Battery):
     battery_soc = gauge(34002, 0.1, signed=False, unit="%")
+    battery_cycle_count = integer(34003, signed=False)
 
 
 class EV12Battery(Battery):

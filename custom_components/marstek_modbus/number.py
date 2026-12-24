@@ -12,7 +12,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import MarstekConfigEntry
 from .entity import MarstekEntityDescription, MarstekWritableEntity, descriptions_for
-from .venus import VenusA, VenusDevice
+from .venus import VenusA, VenusDevice, VenusEmax
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -138,9 +138,10 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
     ),
 )
 
-# The Venus A has a 1500 W inverter.
+# The Venus A has a 1500 W inverter; E Max reports 3600 W limits.
 _VENUS_A_POWER = {"native_max_value": 1500}
 _VENUS_A_SCHEDULE_POWER = {"native_min_value": -1500, "native_max_value": 1500}
+_VENUS_EMAX_POWER = {"native_max_value": 3600}
 
 OVERRIDES: dict[type[VenusDevice], dict[str, dict[str, Any]]] = {
     VenusA: {
@@ -149,6 +150,19 @@ OVERRIDES: dict[type[VenusDevice], dict[str, dict[str, Any]]] = {
         "max_charge_power": _VENUS_A_POWER,
         "max_discharge_power": _VENUS_A_POWER,
         **{f"schedule_{index}_mode": _VENUS_A_SCHEDULE_POWER for index in range(1, 7)},
+    },
+    VenusEmax: {
+        "set_charge_power": _VENUS_EMAX_POWER,
+        "set_discharge_power": _VENUS_EMAX_POWER,
+        "max_charge_power": _VENUS_EMAX_POWER,
+        "max_discharge_power": _VENUS_EMAX_POWER,
+        **{
+            f"schedule_{index}_mode": {
+                "native_min_value": -3600,
+                "native_max_value": 3600,
+            }
+            for index in range(1, 7)
+        },
     },
 }
 

@@ -13,6 +13,7 @@ from custom_components.marstek_modbus.venus import (
     VenusD,
     VenusEV3,
     VenusEV12,
+    VenusEmax,
 )
 from custom_components.marstek_modbus.venus.components import ems_version_number
 
@@ -62,6 +63,27 @@ async def test_ev3_reads_soc_and_cells_from_the_pack(unit: MockModbusUnit) -> No
     assert device.versions.firmware_version == "V158.117.112"
     assert device.comms.device_ip == IPv4Address("192.168.1.50")
     assert device.comms.gateway_ip == IPv4Address("192.168.1.1")
+
+
+@pytest.mark.parametrize("model", [VenusEV3, VenusEmax])
+async def test_e_v3_family_decodes_observed_register_layout(
+    unit: MockModbusUnit, model: type[VenusEV3 | VenusEmax]
+) -> None:
+    """E Max exposes the E v3 registers used in its hardware dump."""
+    unit.holding[34002] = 490
+    unit.holding[30001] = 0xFE7D
+    unit.holding[34003] = 8
+    unit.holding[44002] = 3600
+    unit.holding[44003] = 3600
+    device = model(unit)
+
+    await device.async_poll(("battery", "control"))
+
+    assert device.battery.battery_soc == 49.0
+    assert device.battery.battery_power == -387
+    assert device.battery.battery_cycle_count == 8
+    assert device.control.max_charge_power == 3600
+    assert device.control.max_discharge_power == 3600
 
 
 @pytest.mark.parametrize("model", [VenusD, VenusA])

@@ -53,7 +53,7 @@ This is a custom HACS-compatible integration for Marstek Venus battery systems, 
    - IP address of your Modbus TCP gateway
    - Port (default: 502)
    - Unit ID / Slave ID (default: 1, valid range: 1-255)
-  - Device version (`A`, `D`, `E v1/v2` or `E v3`)
+  - Device version (`A`, `D`, `E v1/v2`, `E v3` or `E Max`)
 
 
 ## ⚙️ Configuration
@@ -98,8 +98,8 @@ Register definitions live in `custom_components/marstek_modbus/venus/components.
 
 Below is a per-key table showing descriptive fields and the register each model uses.
 
-| Key / Name                        | Description                                | Type    | Bytes | Scale  | Unit | a     | d     | e_v12 | e_v3 |
-|:----------------------------------|:-------------------------------------------|:--------|:-----:|:------:|:----:|:-----:|:-----:|:------:|:-----:|
+| Key / Name                        | Description                                | Type    | Bytes | Scale  | Unit | a     | d     | e_v12 | e_v3  | e_max |
+|:----------------------------------|:-------------------------------------------|:--------|:-----:|:------:|:----:|:-----:|:-----:|:------:|:-----:|:-----:|
 | device_name                       | Device name (string)                       | char    | 20   | -      | -    | 31000 | 31000 | 31000 | 31000 |
 | sn_code                           | Device serial / SN code                    | char    | 20   | -      | -    |       |       | 31200 |       |
 | software_version                  | Device software version                    | uint16  | 2    | 0.01   | -    |       |       | 31100 |       |
@@ -288,10 +288,10 @@ Below is a per-key table showing descriptive fields and the register each model 
 | battery_cycle_count_calc          | Cycle count calculated from total discharge and capacity | calculated | - | - | - |  |  |  |  |
 
 _Notes:_
-- Columns `a`, `d`, `e_v12` and `e_v3` correspond to the Venus A, Venus D, Venus E v1/v2 and Venus E v3.
+- Columns `a`, `d`, `e_v12`, `e_v3` and `e_max` correspond to the Venus A, Venus D, Venus E v1/v2, Venus E v3 and Venus E Max.
 - `Bytes` shows the typical byte size for the key (each Modbus register = 2 bytes).
 - Blank cells mean that the model does not have that key (or the value is calculated and has no direct Modbus register).
-- `firmware_version` is assembled from the raw version registers. `E v1/v2` uses `ems + bms`; `A`, `D` and `E v3` use `ems + vms + bms`.
+- `firmware_version` is assembled from the raw version registers. `E v1/v2` uses `ems + bms`; `A`, `D`, `E v3` and `E Max` use `ems + vms + bms`.
 - `ble_mac_address` is decoded and formatted as a normal MAC address string such as `00:9B:08:05:D9:0A`.
 - `modbus_connection` is a diagnostic binary sensor that is on while the last poll reached the battery. It is not a device register.
 - The `rs485_control_mode` switch (register 42000) uses write commands (command_on=21930, command_off=21947) to trigger RS485 control operations; use with caution.
@@ -303,5 +303,6 @@ _Notes:_
   - `-1` = Self consumption mode
   - Charge/discharge range is model-dependent.
   - Venus A (fw v148+): `-100` to `-1500` (charge), `100` to `1500` (discharge)
-  - Venus D / Venus E: `-100` to `-2500` (charge), `100` to `2500` (discharge)
+  - Venus D / Venus E v1/v2 / Venus E v3: `-100` to `-2500` (charge), `100` to `2500` (discharge)
+  - Venus E Max: `-100` to `-3600` (charge), `100` to `3600` (discharge), based on the supplied E Max register dump
 

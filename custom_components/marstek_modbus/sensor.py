@@ -31,7 +31,7 @@ from homeassistant.helpers.typing import StateType
 
 from .coordinator import MarstekConfigEntry
 from .entity import MarstekEntity, MarstekEntityDescription, descriptions_for
-from .venus import VenusD, VenusDevice, VenusEV3, VenusEV12
+from .venus import VenusA, VenusD, VenusDevice, VenusEV3, VenusEV12, VenusEmax
 from .venus.components import ems_version_number
 
 _LOGGER = logging.getLogger(__name__)
@@ -658,6 +658,12 @@ OVERRIDES: dict[type[VenusDevice], dict[str, dict[str, Any]]] = {
         },
     },
     VenusEV3: {
+        "battery_soc": {"suggested_display_precision": 2},
+        "battery_voltage": {"suggested_display_precision": 2},
+        "ac_voltage": {"entity_registry_enabled_default": False},
+        "ac_frequency": {"entity_registry_enabled_default": False},
+    },
+    VenusEmax: {
         "battery_soc": {"suggested_display_precision": 2},
         "battery_voltage": {"suggested_display_precision": 2},
         "ac_voltage": {"entity_registry_enabled_default": False},
