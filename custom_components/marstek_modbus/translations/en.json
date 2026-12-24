@@ -574,6 +574,9 @@
           "3": "Active",
           "4": "Locked"
         }
+      },
+      "last_successful_update": {
+        "name": "Last successful update"
       }
     },
     "binary_sensor": {

@@ -574,6 +574,9 @@
           "3": "Aktiv",
           "4": "Gesperrt"
         }
+      },
+      "last_successful_update": {
+        "name": "Letzte erfolgreiche Aktualisierung"
       }
     },
     "binary_sensor": {

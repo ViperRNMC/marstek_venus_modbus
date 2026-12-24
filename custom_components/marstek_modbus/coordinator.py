@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from time import monotonic
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HassJob, HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers import issue_registry as ir
@@ -26,6 +27,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # How long after a write the written sub-system is read back.
 POST_WRITE_REFRESH_SECONDS = 3.5
+MODBUS_POLL_TIMEOUT_SECONDS = 5.0
 TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 60.0
 PARTIAL_TIMEOUT_RECOVERY_THRESHOLD = 3
 RECONNECT_PROBE_ATTEMPTS = 3
@@ -80,6 +82,8 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._last_timeout_recovery: float | None = None
         self._refresh_cancels: dict[str, Callable[[], None]] = {}
         self._pending_rs485_write: tuple[int, object] | None = None
+        # When the battery last answered (for the last-successful-update sensor).
+        self.last_success: datetime | None = None
         # Sub-systems whose last read failed.
         self.failed: set[str] = set()
         self.set_scan_intervals(scan_intervals(entry.options))
@@ -129,6 +133,11 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         registry = ir.async_get(self.hass)
         if registry.async_get_issue(DOMAIN, self._connection_lost_issue_id()) is not None:
             registry.async_delete(DOMAIN, self._connection_lost_issue_id())
+            _LOGGER.info(
+                "Connection restored for %s at %s",
+                self.config_entry.title,
+                dt_util.now().isoformat(),
+            )
 
 
     async def _hard_reconnect(self) -> None:
@@ -175,7 +184,9 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         if not names:
             return
         try:
-            report = await self.device.async_poll(names)
+            report = await asyncio.wait_for(
+                self.device.async_poll(names), timeout=MODBUS_POLL_TIMEOUT_SECONDS
+            )
             timed_out = tuple(
                 name
                 for name, error in report.failed.items()
@@ -234,8 +245,10 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                     f"Error talking to the battery after reconnect: {probe_err}"
                 ) from probe_err
             try:
-                report = await self.device.async_poll(names)
-            except ModbusError as retry_err:
+                report = await asyncio.wait_for(
+                    self.device.async_poll(names), timeout=MODBUS_POLL_TIMEOUT_SECONDS
+                )
+            except (ModbusError, TimeoutError) as retry_err:
                 self._report_connection_lost(retry_err)
                 raise UpdateFailed(
                     f"Error talking to the battery after reconnect: {retry_err}"
@@ -260,6 +273,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         for group in due:
             self._last_polled[group] = now
         self._record(report)
+        self.last_success = dt_util.utcnow()
         self._clear_connection_lost()
 
     def _record(self, report: UpdateReport) -> None:
@@ -296,8 +310,10 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._refresh_cancels.pop(component, None)
         pending = self._pending_rs485_write if component == "control" else None
         try:
-            report = await self.device.async_poll((component,))
-        except ModbusError as err:
+            report = await asyncio.wait_for(
+                self.device.async_poll((component,)), timeout=MODBUS_POLL_TIMEOUT_SECONDS
+            )
+        except (ModbusError, TimeoutError) as err:
             _LOGGER.debug("Reading %s back after a write failed: %s", component, err)
             if pending is not None and self._pending_rs485_write is pending:
                 self._pending_rs485_write = None

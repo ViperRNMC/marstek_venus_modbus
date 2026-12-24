@@ -578,6 +578,9 @@
           "3": "Actief",
           "4": "Vergrendeld"
         }
+      },
+      "last_successful_update": {
+        "name": "Laatste succesvolle update"
       }
     },
     "binary_sensor": {
