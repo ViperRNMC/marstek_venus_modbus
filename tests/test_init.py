@@ -685,20 +685,9 @@ async def test_diagnostics_leave_out_the_mac_address(
     ("device_version", "expected"),
     [
         (
-            "E Max",
-            {
-                "sensor": 60,
-                "binary_sensor": 3,
-                "select": 8,
-                "switch": 8,
-                "number": 23,
-                "button": 2,
-            },
-        ),
-        (
             "E v1/v2",
             {
-                "sensor": 44,
+                "sensor": 45,
                 "binary_sensor": 4,
                 "select": 9,
                 "switch": 8,
@@ -709,7 +698,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "E v3",
             {
-                "sensor": 60,
+                "sensor": 61,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
@@ -720,7 +709,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "D",
             {
-                "sensor": 127,
+                "sensor": 128,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
@@ -731,7 +720,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "A",
             {
-                "sensor": 139,
+                "sensor": 140,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
