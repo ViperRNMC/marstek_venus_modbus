@@ -113,6 +113,7 @@ async def test_half_open_poll_timeout_opens_issue_and_reconnects(
 
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = 1
     poll = AsyncMock(side_effect=hang_until_timeout)
     disconnect = AsyncMock()
     probe = AsyncMock(side_effect=ModbusTimeoutError("probe timeout"))
@@ -144,6 +145,7 @@ async def test_reconnect_probe_succeeds_after_failures_and_recovers(
 
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = 1
     poll = AsyncMock(
         side_effect=[
             ModbusTimeoutError("response timeout"),

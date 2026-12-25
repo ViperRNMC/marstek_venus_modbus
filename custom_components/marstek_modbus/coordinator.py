@@ -28,8 +28,10 @@ _LOGGER = logging.getLogger(__name__)
 # How long after a write the written sub-system is read back.
 POST_WRITE_REFRESH_SECONDS = 3.5
 MODBUS_POLL_TIMEOUT_SECONDS = 5.0
-TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 60.0
+TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 180.0
 PARTIAL_TIMEOUT_RECOVERY_THRESHOLD = 3
+# Consecutive ticks with timeout(s) before a hard reconnect is attempted.
+REQUIRED_CONSECUTIVE_TIMEOUTS = 2
 RECONNECT_PROBE_ATTEMPTS = 3
 RECONNECT_PROBE_DELAY_SECONDS = 0.3
 
@@ -80,6 +82,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._groups = {"high": tuple(fast), "low": tuple(slow)}
         self._last_polled: dict[str, float] = {}
         self._last_timeout_recovery: float | None = None
+        self._consecutive_timeout_ticks: int = 0
         self._refresh_cancels: dict[str, Callable[[], None]] = {}
         self._pending_rs485_write: tuple[int, object] | None = None
         # When the battery last answered (for the last-successful-update sensor).
@@ -193,8 +196,13 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 if isinstance(error, ModbusTimeoutError)
             )
             now = monotonic()
+            if timed_out:
+                self._consecutive_timeout_ticks += 1
+            else:
+                self._consecutive_timeout_ticks = 0
             if (
                 len(timed_out) >= PARTIAL_TIMEOUT_RECOVERY_THRESHOLD
+                and self._consecutive_timeout_ticks >= REQUIRED_CONSECUTIVE_TIMEOUTS
                 and (
                     self._last_timeout_recovery is None
                     or now - self._last_timeout_recovery
@@ -229,12 +237,15 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                     )
         except ModbusTimeoutError as err:
             now = monotonic()
+            self._consecutive_timeout_ticks += 1
             if (
                 self._last_timeout_recovery is not None
                 and now - self._last_timeout_recovery
                 < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
             ):
                 self._report_connection_lost(err)
+                raise UpdateFailed(f"Error talking to the battery: {err}") from err
+            if self._consecutive_timeout_ticks < REQUIRED_CONSECUTIVE_TIMEOUTS:
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
             self._last_timeout_recovery = now
             try:
@@ -264,6 +275,8 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         except ModbusError as err:
             self._report_connection_lost(err)
             raise UpdateFailed(f"Error talking to the battery: {err}") from err
+        if not report.failed:
+            self._consecutive_timeout_ticks = 0
         if not report.updated:
             errors = list(report.failed.values())
             self._report_connection_lost(errors[0])
