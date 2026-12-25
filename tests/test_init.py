@@ -326,6 +326,7 @@ async def test_later_component_timeout_preserves_successful_reads(
     """A timeout after an answer only makes the failed component unavailable."""
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = 1
     disconnect = AsyncMock()
     monkeypatch.setattr(unit, "disconnect", disconnect)
     unit.fail_read(35100, ModbusTimeoutError("response timeout"))
@@ -348,6 +349,7 @@ async def test_timeout_cluster_reconnects_and_retries_failed_components(
     """A cluster of timeouts refreshes only the failed components once."""
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = 1
     coordinator._last_timeout_recovery = None
     first_report = UpdateReport(
         updated={"battery", "grid"},
@@ -402,6 +404,7 @@ async def test_cluster_retry_connection_error_preserves_partial_report(
     """A failed retry must not discard subsystem reads that already succeeded."""
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = 1
     coordinator._last_timeout_recovery = None
     report = UpdateReport(
         updated={"battery", "grid"},
@@ -431,6 +434,7 @@ async def test_timeout_cluster_recovery_respects_cooldown(
     """Repeated timeout clusters do not reconnect on every polling tick."""
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = 1
     coordinator._last_timeout_recovery = 100.0
     monkeypatch.setattr(
         "custom_components.marstek_modbus.coordinator.monotonic", lambda: 100.0
@@ -483,6 +487,7 @@ async def test_first_read_timeout_recycles_and_retries_once(
     """A timeout before any response gets one fresh-connection retry."""
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = 1
     disconnect = AsyncMock()
     poll = AsyncMock(
         side_effect=[
@@ -502,6 +507,26 @@ async def test_first_read_timeout_recycles_and_retries_once(
     assert "response timeout" in caplog.text
 
 
+async def test_first_timeout_does_not_disconnect(
+    setup_integration: MockConfigEntry,
+    unit: MockModbusUnit,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A single transient timeout must not drop the connection."""
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    disconnect = AsyncMock()
+    poll = AsyncMock(side_effect=ModbusTimeoutError("response timeout"))
+    monkeypatch.setattr(unit, "disconnect", disconnect)
+    monkeypatch.setattr(coordinator.device, "async_poll", poll)
+
+    with pytest.raises(UpdateFailed, match="Error talking to the battery"):
+        await coordinator._async_update_data()
+
+    disconnect.assert_not_awaited()
+    poll.assert_awaited_once()
+
+
 async def test_timeout_recovery_is_bounded_and_cooled_down(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
@@ -510,6 +535,7 @@ async def test_timeout_recovery_is_bounded_and_cooled_down(
     """A failed retry is not repeated until the recovery cooldown expires."""
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = 1
     disconnect = AsyncMock()
     poll = AsyncMock(
         side_effect=[
