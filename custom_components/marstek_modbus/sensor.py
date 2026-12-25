@@ -31,7 +31,7 @@ from homeassistant.helpers.typing import StateType
 
 from .coordinator import MarstekConfigEntry
 from .entity import MarstekEntity, MarstekEntityDescription, descriptions_for
-from .venus import VenusA, VenusD, VenusDevice, VenusEV3, VenusEV12, VenusEmax
+from .venus import VenusD, VenusDevice, VenusEmax, VenusEV3, VenusEV12
 from .venus.components import ems_version_number
 
 _LOGGER = logging.getLogger(__name__)
@@ -708,7 +708,9 @@ async def async_setup_entry(
         )(coordinator, description)
         for description in descriptions(coordinator.device)
     )
-    async_add_entities([MarstekLastSuccessSensor(coordinator, LAST_SUCCESS_DESCRIPTION)])
+    async_add_entities(
+        [MarstekLastSuccessSensor(coordinator, LAST_SUCCESS_DESCRIPTION)]
+    )
 
 
 class MarstekLastSuccessSensor(MarstekEntity, SensorEntity):

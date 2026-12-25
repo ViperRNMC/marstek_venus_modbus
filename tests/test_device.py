@@ -11,9 +11,9 @@ from modbus_connection.mock import MockModbusConnection, MockModbusUnit, WriteEv
 from custom_components.marstek_modbus.venus import (
     VenusA,
     VenusD,
+    VenusEmax,
     VenusEV3,
     VenusEV12,
-    VenusEmax,
 )
 from custom_components.marstek_modbus.venus.components import ems_version_number
 

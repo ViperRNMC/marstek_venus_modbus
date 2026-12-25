@@ -1,4 +1,4 @@
-from .venus import VenusA, VenusD, VenusDevice, VenusEV3, VenusEV12, VenusEmax
+from .venus import VenusA, VenusD, VenusDevice, VenusEmax, VenusEV3, VenusEV12
 
 # Integration domain name
 DOMAIN = "marstek_modbus"

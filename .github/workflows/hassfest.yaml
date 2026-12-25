@@ -6,8 +6,16 @@ on:
   schedule:
     - cron: "0 0 * * *"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: hassfest-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
+    name: hassfest
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

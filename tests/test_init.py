@@ -26,13 +26,13 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from custom_components.marstek_modbus.const import DOMAIN
-from custom_components.marstek_modbus.number import NUMBERS as NUMBER_DESCRIPTIONS
 from custom_components.marstek_modbus import config_flow as config_flow_module
 from custom_components.marstek_modbus.config_flow import async_resolve_host
+from custom_components.marstek_modbus.const import DOMAIN
 from custom_components.marstek_modbus.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.marstek_modbus.number import NUMBERS as NUMBER_DESCRIPTIONS
 
 
 def entity_id(
@@ -137,7 +137,6 @@ async def test_charge_to_soc_number_stays_at_safe_minimum(
     setup_integration: MockConfigEntry,
 ) -> None:
     """The charge target entity does not advertise values below 12 percent."""
-    number = setup_integration.runtime_data.device.control
     description = next(
         description
         for description in NUMBER_DESCRIPTIONS
@@ -146,7 +145,9 @@ async def test_charge_to_soc_number_stays_at_safe_minimum(
     assert description.native_min_value == 12
 
 
-async def test_host_resolution_runs_in_executor(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_host_resolution_runs_in_executor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Hostname lookup is not executed in the event-loop thread."""
     executor_threads: list[int] = []
 
@@ -337,7 +338,9 @@ async def test_later_component_timeout_preserves_successful_reads(
     assert coordinator.last_update_success
     assert "inverter" in coordinator.failed
     assert "battery" not in coordinator.failed
-    assert state(hass, setup_integration, "sensor", "inverter_state") == STATE_UNAVAILABLE
+    assert (
+        state(hass, setup_integration, "sensor", "inverter_state") == STATE_UNAVAILABLE
+    )
     assert state(hass, setup_integration, "sensor", "battery_power") == "-200"
 
 
@@ -370,9 +373,7 @@ async def test_timeout_cluster_reconnects_and_retries_failed_components(
         report.failed.pop("control", None)
         report.failed.pop("inverter", None)
         report.updated.update({"identity", "control", "inverter"})
-        report.failed["versions"] = ModbusTimeoutError(
-            "versions retry timeout"
-        )
+        report.failed["versions"] = ModbusTimeoutError("versions retry timeout")
         return report
 
     async_poll = AsyncMock(side_effect=poll)
@@ -391,7 +392,13 @@ async def test_timeout_cluster_reconnects_and_retries_failed_components(
         "inverter",
     )
     assert async_poll.await_args_list[1].kwargs["report"] is first_report
-    assert first_report.updated == {"battery", "grid", "identity", "control", "inverter"}
+    assert first_report.updated == {
+        "battery",
+        "grid",
+        "identity",
+        "control",
+        "inverter",
+    }
     assert set(first_report.failed) == {"versions"}
     assert coordinator.failed == {"versions"}
 

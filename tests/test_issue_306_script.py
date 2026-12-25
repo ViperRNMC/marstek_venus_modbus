@@ -9,10 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-
-SCRIPT_PATH = (
-    Path(__file__).resolve().parents[1] / "scripts" / "test_issue_306.py"
-)
+SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "test_issue_306.py"
 
 
 @pytest.fixture(name="issue_script")
@@ -44,7 +41,9 @@ async def test_issue_306_script_read_only(issue_script, monkeypatch, capsys):
     unit = type("Unit", (), {})()
     unit.read = AsyncMock(side_effect=[[21930], [1], [0], [0], [1]])
     connection = FakeConnection(unit)
-    monkeypatch.setattr(issue_script, "ModbusConnection", lambda *_args, **_kwargs: connection)
+    monkeypatch.setattr(
+        issue_script, "ModbusConnection", lambda *_args, **_kwargs: connection
+    )
     monkeypatch.setattr(sys, "argv", ["test_issue_306.py", "192.0.2.10"])
 
     await issue_script.main()
@@ -60,7 +59,9 @@ async def test_issue_306_script_execute_sequence(issue_script, monkeypatch, caps
     unit.read = AsyncMock(side_effect=lambda **_kwargs: [21930])
     unit.write_register = AsyncMock()
     connection = FakeConnection(unit)
-    monkeypatch.setattr(issue_script, "ModbusConnection", lambda *_args, **_kwargs: connection)
+    monkeypatch.setattr(
+        issue_script, "ModbusConnection", lambda *_args, **_kwargs: connection
+    )
     monkeypatch.setattr(
         sys,
         "argv",
