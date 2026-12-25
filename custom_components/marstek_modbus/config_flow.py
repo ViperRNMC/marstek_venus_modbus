@@ -1,12 +1,13 @@
 """Config flow for Marstek Venus Modbus integration."""
+
 import asyncio
 import logging
 import socket
 
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.components.modbus import async_get_temporary_unit
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.helpers.translation import async_get_translations
 from modbus_connection import ModbusTcpParams
@@ -19,6 +20,7 @@ from .const import (
     SUPPORTED_VERSIONS,
 )
 from .coordinator import scan_intervals
+
 _LOGGER = logging.getLogger(__name__)
 
 CONF_DEVICE_VERSION = "device_version"
@@ -66,18 +68,13 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         # Load translations for localized messages
         translations = await async_get_translations(
-            self.hass,
-            language,
-            category="config",
-            integrations=[DOMAIN]
+            self.hass, language, category="config", integrations=[DOMAIN]
         )
 
         if user_input is not None:
             host = user_input.get(CONF_HOST)
             port = user_input.get(CONF_PORT, DEFAULT_PORT)
-            device_version = user_input.get(
-                CONF_DEVICE_VERSION, SUPPORTED_VERSIONS[0]
-            )
+            device_version = user_input.get(CONF_DEVICE_VERSION, SUPPORTED_VERSIONS[0])
             unit_id = user_input.get(CONF_UNIT_ID, DEFAULT_UNIT_ID)
 
             # Validate port and unit_id ranges
@@ -153,7 +150,7 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
             description_placeholders=description_placeholders,
         )
-    
+
     async def async_step_reauth(self, data=None):
         """Re-authentication step for missing device_version."""
         errors = {}
@@ -175,9 +172,7 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     await self.hass.config_entries.async_update_entry(
                         entry, data=new_data
                     )
-                    return self.async_create_entry(
-                        title=entry.title or DOMAIN, data={}
-                    )
+                    return self.async_create_entry(title=entry.title or DOMAIN, data={})
                 except Exception as exc:
                     _LOGGER.error(
                         "Failed to update config entry during reauth: %s", exc
@@ -247,7 +242,9 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=self.add_suggested_values_to_schema(schema, user_input or defaults),
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or defaults
+            ),
             errors=errors,
             last_step=True,
         )
@@ -319,9 +316,7 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="polling",
-            data_schema=self.add_suggested_values_to_schema(
-                SCHEMA_POLLING, defaults
-            ),
+            data_schema=self.add_suggested_values_to_schema(SCHEMA_POLLING, defaults),
             errors=errors,
             description_placeholders={"lowest": str(lowest)},
             last_step=True,
@@ -368,9 +363,7 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
                     new_data[CONF_PORT] = int(port)
                     new_data[CONF_UNIT_ID] = int(unit_id)
                     new_data[CONF_DEVICE_VERSION] = device_version
-                    self.hass.config_entries.async_update_entry(
-                        config, data=new_data
-                    )
+                    self.hass.config_entries.async_update_entry(config, data=new_data)
                     self.hass.config_entries.async_schedule_reload(config.entry_id)
                     return await self.async_step_menu()
 
@@ -387,9 +380,7 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
         )
 
 
-async def async_test_modbus_connection(
-    hass, host: str, port: int, unit_id: int = 1
-):
+async def async_test_modbus_connection(hass, host: str, port: int, unit_id: int = 1):
     """Test Modbus connection.
 
     Returns error key string or None if successful.
@@ -410,7 +401,7 @@ async def async_test_modbus_connection(
                 return "unit_id_no_response"
             _LOGGER.debug("Unit ID %d test succeeded", unit_id)
             return None
-    except asyncio.TimeoutError:
+    except TimeoutError:
         _LOGGER.debug("Timeout testing unit_id %d", unit_id)
         return "unit_id_no_response"
     except Exception as exc:

@@ -5,14 +5,14 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 
+import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import issue_registry as ir
-from modbus_connection import ModbusConnectionError
-import pytest
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from modbus_connection import ModbusConnectionError
+from modbus_connection.mock import MockModbusUnit
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -20,7 +20,6 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.marstek_modbus.const import DOMAIN
 from custom_components.marstek_modbus.coordinator import CONNECTION_LOST_ISSUE_KEY
-from modbus_connection.mock import MockModbusUnit
 
 
 def issue_id(entry: MockConfigEntry) -> str:
@@ -127,9 +126,12 @@ async def test_half_open_poll_timeout_opens_issue_and_reconnects(
     poll.assert_awaited_once()
     disconnect.assert_awaited_once()
     assert probe.await_count == 3
-    assert ir.async_get(hass).async_get_issue(
-        DOMAIN, f"{setup_integration.entry_id}_{CONNECTION_LOST_ISSUE_KEY}"
-    ) is not None
+    assert (
+        ir.async_get(hass).async_get_issue(
+            DOMAIN, f"{setup_integration.entry_id}_{CONNECTION_LOST_ISSUE_KEY}"
+        )
+        is not None
+    )
 
 
 async def test_reconnect_probe_succeeds_after_failures_and_recovers(
@@ -181,8 +183,6 @@ async def test_last_successful_update_sensor_and_recovery_log(
     """The last-successful-update sensor keeps the last known time and the
     recovery logs at info level."""
     import logging
-
-    from homeassistant.util import dt as dt_util
 
     coordinator = setup_integration.runtime_data
     assert coordinator.last_success is not None

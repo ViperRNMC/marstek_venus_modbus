@@ -12,11 +12,11 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HassJob, HomeAssistant, callback
-from homeassistant.util import dt as dt_util
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 from modbus_connection import ModbusError, ModbusTimeoutError
 from modbus_connection.model import UpdateReport
 
@@ -102,7 +102,6 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._intervals = dict(intervals)
         self.update_interval = timedelta(seconds=min(self._intervals.values()))
 
-
     def _connection_lost_issue_id(self) -> str:
         """Return the issue id for this entry's connection-lost repair issue."""
         return f"{self.config_entry.entry_id}_{CONNECTION_LOST_ISSUE_KEY}"
@@ -134,14 +133,16 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
     def _clear_connection_lost(self) -> None:
         """Remove the repair issue when the battery answers again."""
         registry = ir.async_get(self.hass)
-        if registry.async_get_issue(DOMAIN, self._connection_lost_issue_id()) is not None:
+        if (
+            registry.async_get_issue(DOMAIN, self._connection_lost_issue_id())
+            is not None
+        ):
             registry.async_delete(DOMAIN, self._connection_lost_issue_id())
             _LOGGER.info(
                 "Connection restored for %s at %s",
                 self.config_entry.title,
                 dt_util.now().isoformat(),
             )
-
 
     async def _hard_reconnect(self) -> None:
         """Drop the link, then verify the link with a single cheap read.
@@ -160,9 +161,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 await self.device.battery.async_update()
                 return
             except ModbusError as err:
-                _LOGGER.debug(
-                    "Liveness probe attempt %d failed: %s", attempt, err
-                )
+                _LOGGER.debug("Liveness probe attempt %d failed: %s", attempt, err)
             if attempt < RECONNECT_PROBE_ATTEMPTS:
                 await asyncio.sleep(RECONNECT_PROBE_DELAY_SECONDS)
         raise ModbusTimeoutError(
@@ -324,7 +323,8 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         pending = self._pending_rs485_write if component == "control" else None
         try:
             report = await asyncio.wait_for(
-                self.device.async_poll((component,)), timeout=MODBUS_POLL_TIMEOUT_SECONDS
+                self.device.async_poll((component,)),
+                timeout=MODBUS_POLL_TIMEOUT_SECONDS,
             )
         except (ModbusError, TimeoutError) as err:
             _LOGGER.debug("Reading %s back after a write failed: %s", component, err)
@@ -334,7 +334,11 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         if pending is not None and self._pending_rs485_write is pending:
             self._pending_rs485_write = None
             actual = self.device.control.rs485_control_mode
-            if component in report.updated and actual is not None and actual != pending[0]:
+            if (
+                component in report.updated
+                and actual is not None
+                and actual != pending[0]
+            ):
                 _LOGGER.warning(
                     "RS485 control mode readback for %s does not match the requested value "
                     "(requested %s, read %s); the battery may not have applied the write",

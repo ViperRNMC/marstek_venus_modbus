@@ -6,7 +6,7 @@ import pytest
 from modbus_connection.mock import MockModbusConnection, MockModbusUnit
 
 from custom_components.marstek_modbus.const import MODELS, SUPPORTED_VERSIONS
-from custom_components.marstek_modbus.venus import VenusEV3, VenusEmax
+from custom_components.marstek_modbus.venus import VenusEmax, VenusEV3
 
 
 @pytest.fixture(name="unit")

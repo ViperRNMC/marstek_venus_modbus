@@ -8,8 +8,8 @@ Examples:
   python3 modbus_write.py 10.0.0.1 32102 123456789 uint32
 """
 
-import sys
 import asyncio
+import sys
 
 try:
     from pymodbus.client.tcp import AsyncModbusTcpClient
@@ -30,7 +30,7 @@ def prepare_registers(value_str: str, data_type: str):
         regs = []
         for i in range(0, len(s), 2):
             high = ord(s[i])
-            low = ord(s[i+1])
+            low = ord(s[i + 1])
             regs.append((high << 8) | low)
         return regs
 
@@ -84,7 +84,9 @@ async def write_register(host: str, port: int, register: int, registers):
 
 if __name__ == "__main__":
     if len(sys.argv) < 4:
-        print("Usage: python3 modbus_write.py <host> <register> <value> [data_type] [port]")
+        print(
+            "Usage: python3 modbus_write.py <host> <register> <value> [data_type] [port]"
+        )
         print("Examples:")
         print("  python3 modbus_write.py 10.0.0.1 36000 1 uint16")
         print("  python3 modbus_write.py 10.0.0.1 36010 hello char")

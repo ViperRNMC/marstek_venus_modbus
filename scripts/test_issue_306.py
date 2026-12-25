@@ -10,7 +10,6 @@ from pathlib import Path
 from modbus_connection import ModbusTcpParams
 from modbus_connection.pymodbus import ModbusConnection
 
-
 READ_FIELDS = {
     "rs485_control_mode": 42000,
     "force_mode": 42010,
@@ -33,9 +32,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("host", help="Battery IP address")
     parser.add_argument("--port", type=int, default=502)
     parser.add_argument("--unit", type=int, default=1)
-    parser.add_argument("--execute", action="store_true", help="Write the test sequence")
-    parser.add_argument("--delay", type=float, default=3.5, help="Readback delay in seconds")
-    parser.add_argument("--debug-log", type=Path, help="Write timestamped Modbus debug logs")
+    parser.add_argument(
+        "--execute", action="store_true", help="Write the test sequence"
+    )
+    parser.add_argument(
+        "--delay", type=float, default=3.5, help="Readback delay in seconds"
+    )
+    parser.add_argument(
+        "--debug-log", type=Path, help="Write timestamped Modbus debug logs"
+    )
     return parser.parse_args()
 
 
