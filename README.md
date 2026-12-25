@@ -2,6 +2,7 @@
 
 [![GitHub Release](https://img.shields.io/github/v/release/ViperRNMC/marstek_venus_modbus)](https://github.com/ViperRNMC/marstek_venus_modbus/releases)
 [![GitHub Issues](https://img.shields.io/github/issues/ViperRNMC/marstek_venus_modbus)](https://github.com/ViperRNMC/marstek_venus_modbus/issues)
+[![Quality scale](https://img.shields.io/badge/quality%20scale-bronze-CD7F32?style=for-the-badge&logo=homeassistant&logoColor=white)](custom_components/marstek_modbus/quality_scale.yaml)
 [![Downloads](https://img.shields.io/github/downloads/ViperRNMC/marstek_venus_modbus/total)](https://github.com/ViperRNMC/marstek_venus_modbus/releases)
 
 This is a custom HACS-compatible integration for Marstek Venus battery systems, using **Modbus TCP** via an RS485-to-WiFi gateway or direct Ethernet where supported (e.g. Venus E3). No YAML required. The integration provides sensors, switches and number controls to monitor and manage the battery directly from Home Assistant.
@@ -306,3 +307,11 @@ _Notes:_
   - Venus D / Venus E v1/v2 / Venus E v3: `-100` to `-2500` (charge), `100` to `2500` (discharge)
   - Venus E Max: `-100` to `-3600` (charge), `100` to `3600` (discharge), based on the supplied E Max register dump
 
+
+## 🗑️ Removal
+
+1. Remove the integration via **Settings → Devices & services → Marstek Venus Modbus → Delete**.
+2. Uninstall the repository via HACS (**HACS → Integrations → Marstek Venus Modbus → Remove**).
+3. Optionally delete the HACS card or restart Home Assistant.
+
+No data or configuration files are left behind on the battery itself.
