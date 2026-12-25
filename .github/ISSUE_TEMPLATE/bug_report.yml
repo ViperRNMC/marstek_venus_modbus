@@ -1,0 +1,133 @@
+name: Bug report
+description: Report a bug in the Marstek Venus Modbus integration
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this! A complete report helps us
+        diagnose and fix the problem faster.
+
+        Please fill in all required fields. If possible, also attach the
+        integration's diagnostics file (Settings → Devices & Services → Marstek
+        Venus Modbus → ⋮ → Download diagnostics) instead of pasting large logs.
+
+  - type: checkboxes
+    id: search
+    attributes:
+      label: Before submitting
+      options:
+        - label: I have searched existing issues and this is not a duplicate.
+          required: true
+
+  - type: dropdown
+    id: device
+    attributes:
+      label: Marstek device
+      description: Which Marstek battery model are you using?
+      options:
+        - Venus E v1/v2
+        - Venus E v3
+        - Venus E Max
+        - Venus D
+        - Venus A
+        - Other / not sure
+      default: 0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection / adapter
+      description: How is the battery connected to your network?
+      options:
+        - USR-DR134 (RS485 to Modbus TCP)
+        - Elfin EW11A (WiFi/RS485)
+        - Direct Ethernet (no adapter)
+        - Other / not sure
+      default: 0
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: "The firmware version reported by the integration (the firmware_version sensor or the diagnostics file). If EMS, VMS and BMS have separate versions, list them, e.g. 'EMS 1.2.3 / VMS 1.0.0 / BMS 2.1.4'."
+      placeholder: "e.g. 1.4.2"
+    validations:
+      required: true
+
+  - type: input
+    id: comm_firmware
+    attributes:
+      label: Communication module firmware (optional)
+      description: "Firmware of the RS485/Modbus gateway, if known (Elfin/EW11A or USR-DR134). Leave empty if you do not know it."
+      placeholder: "e.g. 1.0.0"
+    validations:
+      required: false
+
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version (software)
+      description: "The Marstek Venus Modbus version, e.g. from HACS or the integration page."
+      placeholder: "e.g. 2026.12.1"
+    validations:
+      required: true
+
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: "Shown in Settings → System → About (or in the Home Assistant sidebar)."
+      placeholder: "e.g. 2026.12.4"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: "Describe the problem and include any error message or log line you see."
+      placeholder: "..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+      placeholder: "..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: "If the issue does not reproduce, write 'cannot reproduce' and describe what you tried."
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (optional)
+      description: "Paste the relevant Home Assistant log lines here. Remove secrets, tokens, passwords and personal data. A screenshot or the diagnostics file may be easier."
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional information (optional)
+      description: "Anything else that may help: battery size/pack configuration, recent changes, load/weather, screenshots (attach separately)."
+    validations:
+      required: false
