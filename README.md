@@ -59,6 +59,17 @@ This is a custom HACS-compatible integration for Marstek Venus battery systems, 
 
 ## ⚙️ Configuration
 
+### Configuration parameters
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `host` | IP/host | — (required) | IP address of the Modbus TCP gateway |
+| `port` | integer | `502` | TCP port of the Modbus gateway |
+| `unit_id` | integer (1-255) | `1` | Modbus unit ID / slave ID |
+| `device_version` | enum | `E v1/v2` | Battery model: `A`, `D`, `E v1/v2`, `E v3`, `E Max` |
+| `high` | number (seconds) | `10` | Polling interval for fast-changing sensors (power, voltage, current, SOC, state) |
+| `low` | number (seconds) | `60` | Polling interval for slow sensors (totals, diagnostics, firmware, device info) |
+
 ### Polling Intervals
 
 The integration uses intelligent polling with configurable intervals per entity type to balance responsiveness and network load.
