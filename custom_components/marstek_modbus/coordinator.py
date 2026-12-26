@@ -27,7 +27,10 @@ _LOGGER = logging.getLogger(__name__)
 
 # How long after a write the written sub-system is read back.
 POST_WRITE_REFRESH_SECONDS = 3.5
-MODBUS_POLL_TIMEOUT_SECONDS = 5.0
+# Timeout for a fast ("high") poll: enough room for a ~2-4s tick on a slow link.
+FAST_POLL_TIMEOUT_SECONDS = 15.0
+# Timeout for a slow ("low") poll: looser, but never let a poll hang forever.
+SLOW_POLL_TIMEOUT_SECONDS = 20.0
 TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 180.0
 PARTIAL_TIMEOUT_RECOVERY_THRESHOLD = 3
 # Consecutive ticks with timeout(s) before a hard reconnect is attempted.
@@ -185,9 +188,12 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         names = [name for group in due for name in self._groups[group]]
         if not names:
             return
+        timeout = (
+            SLOW_POLL_TIMEOUT_SECONDS if "low" in due else FAST_POLL_TIMEOUT_SECONDS
+        )
         try:
             report = await asyncio.wait_for(
-                self.device.async_poll(names), timeout=MODBUS_POLL_TIMEOUT_SECONDS
+                self.device.async_poll(names), timeout=timeout
             )
             timed_out = tuple(
                 name
@@ -256,7 +262,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 ) from probe_err
             try:
                 report = await asyncio.wait_for(
-                    self.device.async_poll(names), timeout=MODBUS_POLL_TIMEOUT_SECONDS
+                    self.device.async_poll(names), timeout=timeout
                 )
             except (ModbusError, TimeoutError) as retry_err:
                 self._report_connection_lost(retry_err)
@@ -324,7 +330,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         try:
             report = await asyncio.wait_for(
                 self.device.async_poll((component,)),
-                timeout=MODBUS_POLL_TIMEOUT_SECONDS,
+                timeout=FAST_POLL_TIMEOUT_SECONDS,
             )
         except (ModbusError, TimeoutError) as err:
             _LOGGER.debug("Reading %s back after a write failed: %s", component, err)
