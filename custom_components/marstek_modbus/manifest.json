@@ -1,12 +1,18 @@
 {
   "domain": "marstek_modbus",
   "name": "Marstek Venus Modbus",
-  "categories": ["energy.solar_batteries"],
-  "codeowners": ["@ViperRNMC"],
+  "categories": [
+    "energy.solar_batteries"
+  ],
+  "codeowners": [
+    "@ViperRNMC"
+  ],
   "config_flow": true,
-  "dependencies": ["modbus"],
+  "dependencies": [
+    "modbus"
+  ],
   "documentation": "https://github.com/viperrnmc/marstek_venus_modbus",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/ViperRNMC/marstek_venus_modbus/issues",
-  "version": "2026.12.2"
+  "version": "2026.12.3"
 }
