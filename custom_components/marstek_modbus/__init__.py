@@ -13,7 +13,11 @@ from modbus_connection import ModbusTcpParams
 
 from . import binary_sensor, button, number, select, sensor, switch
 from .const import DEFAULT_UNIT_ID, DOMAIN, MODELS
-from .coordinator import MarstekConfigEntry, MarstekCoordinator
+from .coordinator import (
+    SLOW_POLL_TIMEOUT_SECONDS,
+    MarstekConfigEntry,
+    MarstekCoordinator,
+)
 from .entity import required_fields
 from .venus import VenusDevice
 
@@ -47,6 +51,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: MarstekConfigEntry) -> b
     device = MODELS[model_name(entry.data.get("device_version"))](unit)
     if (spacing_ms := entry.data.get("message_wait_milliseconds")) is not None:
         unit.set_message_spacing(spacing_ms / 1000)
+    # Let a legitimately slow read finish instead of giving up at the default
+    # 10.0s per-request timeout; the coordinator's overall tick ceiling still
+    # bounds the wait.
+    unit.require_timeout(SLOW_POLL_TIMEOUT_SECONDS)
 
     polled = _async_restrict_to_enabled_entities(hass, entry, device)
     coordinator = MarstekCoordinator(
