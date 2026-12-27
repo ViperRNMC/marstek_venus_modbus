@@ -3,21 +3,25 @@
     "step": {
       "user": {
         "title": "Verbind met Marstek Venus Modbus",
-        "description": "Voer de Modbus TCP-verbindingsgegevens in",
+        "description": "Voer de Modbus TCP-verbindingsgegevens en timeouts in",
         "data": {
           "host": "IP-adres",
           "port": "Poort",
           "unit_id": "Unit-ID",
+          "poll_timeout": "Poll Timeout (s)",
+          "unit_timeout": "Unit Verzoek Timeout (s)",
           "device_version": "Apparaatversie"
         }
       },
       "reconfigure": {
         "title": "Marstek Venus Modbus opnieuw configureren",
-        "description": "Corrigeer de apparaatversie of wijzig de Modbus TCP-verbinding",
+        "description": "Corrigeer de apparaatversie of wijzig de Modbus TCP-verbinding en timeouts",
         "data": {
           "host": "IP-adres",
           "port": "Poort",
           "unit_id": "Unit-ID",
+          "poll_timeout": "Poll Timeout (s)",
+          "unit_timeout": "Unit Verzoek Timeout (s)",
           "device_version": "Apparaatversie"
         }
       }
@@ -80,11 +84,13 @@
       },
       "connection": {
         "title": "Verbindingsgegevens bewerken",
-        "description": "Wijzig de Modbus TCP host, poort en unit id",
+        "description": "Wijzig de Modbus TCP host, poort, unit ID en timeout parameters",
         "data": {
           "host": "IP-adres",
           "port": "Poort",
           "unit_id": "Unit-ID",
+          "poll_timeout": "Poll Timeout (s)",
+          "unit_timeout": "Unit Verzoek Timeout (s)",
           "device_version": "Apparaatversie"
         }
       }

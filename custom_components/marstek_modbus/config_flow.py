@@ -14,10 +14,14 @@ from modbus_connection import ModbusTcpParams
 
 from .const import (
     DEFAULT_PORT,
+    DEFAULT_POLL_TIMEOUT,
     DEFAULT_SCAN_INTERVALS,
     DEFAULT_UNIT_ID,
+    DEFAULT_UNIT_TIMEOUT,
     DOMAIN,
     SUPPORTED_VERSIONS,
+    CONF_POLL_TIMEOUT,
+    CONF_UNIT_TIMEOUT,
 )
 from .coordinator import scan_intervals
 
@@ -25,6 +29,8 @@ _LOGGER = logging.getLogger(__name__)
 
 CONF_DEVICE_VERSION = "device_version"
 CONF_UNIT_ID = "unit_id"
+CONF_POLL_TIMEOUT = "poll_timeout"
+CONF_UNIT_TIMEOUT = "unit_timeout"
 
 
 async def async_resolve_host(host: str) -> str:
@@ -39,6 +45,8 @@ SCHEMA_HOST_BASE = vol.Schema(
         vol.Required(CONF_HOST): str,
         vol.Optional(CONF_PORT, default=DEFAULT_PORT): int,
         vol.Optional(CONF_UNIT_ID, default=DEFAULT_UNIT_ID): vol.Coerce(int),
+        vol.Optional(CONF_POLL_TIMEOUT, default=DEFAULT_POLL_TIMEOUT): vol.Coerce(float),
+        vol.Optional(CONF_UNIT_TIMEOUT, default=DEFAULT_UNIT_TIMEOUT): vol.Coerce(float),
     }
 )
 
@@ -76,6 +84,8 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             port = user_input.get(CONF_PORT, DEFAULT_PORT)
             device_version = user_input.get(CONF_DEVICE_VERSION, SUPPORTED_VERSIONS[0])
             unit_id = user_input.get(CONF_UNIT_ID, DEFAULT_UNIT_ID)
+            poll_timeout = user_input.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT)
+            unit_timeout = user_input.get(CONF_UNIT_TIMEOUT, DEFAULT_UNIT_TIMEOUT)
 
             # Validate port and unit_id ranges
             if not (1 <= port <= 65535):
@@ -113,7 +123,7 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 # Test Modbus connection including unit_id validation
                 errors["base"] = await async_test_modbus_connection(
-                    self.hass, host, port, unit_id
+                    self.hass, host, port, unit_id, unit_timeout
                 )
 
                 # Create configuration entry if no errors
@@ -126,6 +136,8 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_PORT: port,
                         CONF_DEVICE_VERSION: device_version,
                         CONF_UNIT_ID: unit_id,
+                        CONF_POLL_TIMEOUT: poll_timeout,
+                        CONF_UNIT_TIMEOUT: unit_timeout,
                     }
                     return self.async_create_entry(title=title, data=data)
 
@@ -207,6 +219,8 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             CONF_HOST: entry.data.get(CONF_HOST, ""),
             CONF_PORT: entry.data.get(CONF_PORT, DEFAULT_PORT),
             CONF_UNIT_ID: entry.data.get(CONF_UNIT_ID, DEFAULT_UNIT_ID),
+            CONF_POLL_TIMEOUT: entry.data.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT),
+            CONF_UNIT_TIMEOUT: entry.data.get(CONF_UNIT_TIMEOUT, DEFAULT_UNIT_TIMEOUT),
             CONF_DEVICE_VERSION: entry.data.get(
                 CONF_DEVICE_VERSION, SUPPORTED_VERSIONS[0]
             ),
@@ -216,6 +230,8 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             host = user_input[CONF_HOST]
             port = int(user_input[CONF_PORT])
             unit_id = int(user_input[CONF_UNIT_ID])
+            poll_timeout = float(user_input[CONF_POLL_TIMEOUT])
+            unit_timeout = float(user_input[CONF_UNIT_TIMEOUT])
             device_version = user_input[CONF_DEVICE_VERSION]
 
             if not 1 <= port <= 65535:
@@ -224,7 +240,7 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_unit_id"
             else:
                 errors["base"] = await async_test_modbus_connection(
-                    self.hass, host, port, unit_id
+                    self.hass, host, port, unit_id, unit_timeout
                 )
                 if not errors["base"]:
                     return self.async_update_reload_and_abort(
@@ -233,6 +249,8 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_HOST: host,
                             CONF_PORT: port,
                             CONF_UNIT_ID: unit_id,
+                            CONF_POLL_TIMEOUT: poll_timeout,
+                            CONF_UNIT_TIMEOUT: unit_timeout,
                             CONF_DEVICE_VERSION: device_version,
                         },
                     )
@@ -380,13 +398,13 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
         )
 
 
-async def async_test_modbus_connection(hass, host: str, port: int, unit_id: int = 1):
+async def async_test_modbus_connection(hass, host: str, port: int, unit_id: int = 1, timeout: float = DEFAULT_UNIT_TIMEOUT):
     """Test Modbus connection.
 
     Returns error key string or None if successful.
     """
     _LOGGER.debug(
-        "Testing Modbus connection to %s:%d with unit %d", host, port, unit_id
+        "Testing Modbus connection to %s:%d with unit %d and timeout %s", host, port, unit_id, timeout
     )
 
     try:
@@ -395,6 +413,7 @@ async def async_test_modbus_connection(hass, host: str, port: int, unit_id: int 
             ModbusTcpParams(host=host, port=int(port)),
             int(unit_id),
         ) as unit:
+            unit.require_timeout(timeout)
             result = await unit.read_holding_registers(address=32104, count=1)
             if not result:
                 _LOGGER.debug("No response when reading register for unit_id test")
