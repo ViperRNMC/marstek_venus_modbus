@@ -29,6 +29,8 @@ _LOGGER = logging.getLogger(__name__)
 
 CONF_DEVICE_VERSION = "device_version"
 CONF_UNIT_ID = "unit_id"
+CONF_POLL_TIMEOUT = "poll_timeout"
+CONF_UNIT_TIMEOUT = "unit_timeout"
 
 
 async def async_resolve_host(host: str) -> str:
@@ -43,12 +45,8 @@ SCHEMA_HOST_BASE = vol.Schema(
         vol.Required(CONF_HOST): str,
         vol.Optional(CONF_PORT, default=DEFAULT_PORT): int,
         vol.Optional(CONF_UNIT_ID, default=DEFAULT_UNIT_ID): vol.Coerce(int),
-        vol.Optional(CONF_POLL_TIMEOUT, default=DEFAULT_POLL_TIMEOUT): vol.Coerce(
-            float
-        ),
-        vol.Optional(CONF_UNIT_TIMEOUT, default=DEFAULT_UNIT_TIMEOUT): vol.Coerce(
-            float
-        ),
+        vol.Optional(CONF_POLL_TIMEOUT, default=DEFAULT_POLL_TIMEOUT): vol.Coerce(float),
+        vol.Optional(CONF_UNIT_TIMEOUT, default=DEFAULT_UNIT_TIMEOUT): vol.Coerce(float),
     }
 )
 
@@ -410,9 +408,7 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
         )
 
 
-async def async_test_modbus_connection(
-    hass, host: str, port: int, unit_id: int = 1, timeout: float = DEFAULT_UNIT_TIMEOUT
-):
+async def async_test_modbus_connection(hass, host: str, port: int, unit_id: int = 1, timeout: float = DEFAULT_UNIT_TIMEOUT):
     """Test Modbus connection.
 
     Returns error key string or None if successful.
