@@ -42,6 +42,15 @@ This is a custom HACS-compatible integration for Marstek Venus battery systems, 
 - Fully local, no cloud required
 
 
+## 🔒 Privacy and data handling
+
+- **No cloud, telemetry or analytics.** The integration contains no code that sends data to Marstek, to Home Assistant Cloud or to any third party. It only sends Modbus TCP requests to the IP address and port you enter — your own gateway/battery on your network — and reads the registers that back its entities. Values stay in your Home Assistant instance.
+- **No credentials to store.** There is no password or API token; the configuration only holds connection details (host, port, unit ID and timeouts).
+- **Diagnostics** (what you download when you request it) contains the last-poll state and a raw register map, with the battery's serial number and Bluetooth MAC address removed (registers 31200–31209, 30304–30309 and 30402–30407). It does not contain the host address or any credentials. Registers can still be device-specific, so review them before sharing publicly.
+- **Cloud status sensor:** this is a value read from the battery's register (30302), not a connection to Marstek's cloud.
+- **Separate services:** HACS and Home Assistant update checks are external to this integration and follow their own privacy policies.
+
+
 ## 🚀 Installation
 
 1. Add this repository to HACS **Integrations → Custom repositories**

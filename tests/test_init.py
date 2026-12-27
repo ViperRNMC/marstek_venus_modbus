@@ -790,6 +790,9 @@ async def test_diagnostics_leave_out_the_mac_address(
     assert result["failed"] == []
     assert result["registers"]["holding"][30001] == 0xFF38
     assert 30304 not in result["registers"]["holding"]
+    assert 31200 not in result["registers"]["holding"]
+    assert "host" not in result
+    assert "192.168.1.50" not in str(result)
 
 
 @pytest.mark.parametrize(
