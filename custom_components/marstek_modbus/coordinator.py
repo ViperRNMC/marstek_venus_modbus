@@ -20,7 +20,12 @@ from homeassistant.util import dt as dt_util
 from modbus_connection import ModbusError, ModbusTimeoutError
 from modbus_connection.model import UpdateReport
 
-from .const import DEFAULT_POLL_TIMEOUT, DEFAULT_SCAN_INTERVALS, DOMAIN, CONF_POLL_TIMEOUT
+from .const import (
+    CONF_POLL_TIMEOUT,
+    DEFAULT_POLL_TIMEOUT,
+    DEFAULT_SCAN_INTERVALS,
+    DOMAIN,
+)
 from .venus import VenusDevice
 
 _LOGGER = logging.getLogger(__name__)
