@@ -67,6 +67,8 @@ This is a custom HACS-compatible integration for Marstek Venus battery systems, 
 | `port` | integer | `502` | TCP port of the Modbus gateway |
 | `unit_id` | integer (1-255) | `1` | Modbus unit ID / slave ID |
 | `device_version` | enum | `E v1/v2` | Battery model: `A`, `D`, `E v1/v2`, `E v3`, `E Max` |
+| `poll_timeout` | number (seconds) | `30` | Maximum time for a whole polling tick before the integration retries/reconnects |
+| `unit_timeout` | number (seconds) | `45` | Timeout for a single Modbus request (must be higher than `poll_timeout`) |
 | `high` | number (seconds) | `10` | Polling interval for fast-changing sensors (power, voltage, current, SOC, state) |
 | `low` | number (seconds) | `60` | Polling interval for slow sensors (totals, diagnostics, firmware, device info) |
 
@@ -84,6 +86,10 @@ Notes:
 - The coordinator will combine adjacent due registers into a single block read when possible.
 - If a block read fails, the integration falls back to individual reads for the affected entities.
 - Disabled entities are normally skipped, except when they are required as dependencies for calculated sensors.
+
+### Timeouts
+
+Each poll is bounded by `poll_timeout` (default 30 seconds) and each individual Modbus request by `unit_timeout` (default 45 seconds, kept above the poll timeout). Slow or flaky WiFi bridges such as the Elfin EW11 can need more time; raise both under **Settings → Devices & Services → Marstek Venus Modbus → Configure → Connection** (or reconfigure the integration).
 
 
 ## ✅ Tested Devices for Modbus TCP

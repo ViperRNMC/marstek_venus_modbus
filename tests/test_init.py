@@ -28,7 +28,11 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.marstek_modbus import config_flow as config_flow_module
 from custom_components.marstek_modbus.config_flow import async_resolve_host
-from custom_components.marstek_modbus.const import DOMAIN
+from custom_components.marstek_modbus.const import (
+    DEFAULT_POLL_TIMEOUT,
+    DEFAULT_UNIT_TIMEOUT,
+    DOMAIN,
+)
 from custom_components.marstek_modbus.diagnostics import (
     async_get_config_entry_diagnostics,
 )
@@ -681,6 +685,80 @@ async def test_connection_options_correct_device_model(
     )
 
     assert setup_integration.data["device_version"] == "E v3"
+
+
+async def test_timeouts_default_to_30_and_45(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    unit: MockModbusUnit,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An entry without timeout options polls at 30s with a 45s unit timeout."""
+    requested: list[float] = []
+    original = unit.require_timeout
+
+    def spy(timeout: float) -> None:
+        requested.append(timeout)
+        original(timeout)
+
+    monkeypatch.setattr(unit, "require_timeout", spy)
+    await hass.config_entries.async_unload(setup_integration.entry_id)
+    assert await hass.config_entries.async_setup(setup_integration.entry_id)
+    await hass.async_block_till_done()
+
+    assert requested == [DEFAULT_UNIT_TIMEOUT]
+    assert setup_integration.runtime_data.poll_timeout == DEFAULT_POLL_TIMEOUT
+
+
+async def test_options_connection_updates_timeouts_and_reloads(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    unit: MockModbusUnit,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The options connection step saves both timeouts and applies them."""
+    requested: list[float] = []
+    original = unit.require_timeout
+
+    def spy(timeout: float) -> None:
+        requested.append(timeout)
+        original(timeout)
+
+    monkeypatch.setattr(unit, "require_timeout", spy)
+
+    async def fake_test(
+        hass_: HomeAssistant,
+        host: str,
+        port: int,
+        unit_id: int = 1,
+        timeout: float = DEFAULT_UNIT_TIMEOUT,
+    ) -> str | None:
+        requested.append(timeout)
+        return None
+
+    monkeypatch.setattr(config_flow_module, "async_test_modbus_connection", fake_test)
+
+    result = await hass.config_entries.options.async_init(setup_integration.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "connection"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "host": "192.168.1.50",
+            "port": 502,
+            "unit_id": 1,
+            "poll_timeout": 45,
+            "unit_timeout": 90,
+            "device_version": "E v3",
+        },
+    )
+    await hass.async_block_till_done()
+
+    assert setup_integration.data["poll_timeout"] == 45
+    assert setup_integration.data["unit_timeout"] == 90
+    assert 90 in requested
+    assert setup_integration.runtime_data.poll_timeout == 45
 
 
 async def test_unload(hass: HomeAssistant, setup_integration: MockConfigEntry) -> None:

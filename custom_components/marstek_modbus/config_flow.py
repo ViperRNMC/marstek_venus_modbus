@@ -357,6 +357,8 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
             CONF_DEVICE_VERSION: config.data.get(
                 CONF_DEVICE_VERSION, SUPPORTED_VERSIONS[0]
             ),
+            CONF_POLL_TIMEOUT: config.data.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT),
+            CONF_UNIT_TIMEOUT: config.data.get(CONF_UNIT_TIMEOUT, DEFAULT_UNIT_TIMEOUT),
         }
 
         if user_input is not None:
@@ -364,6 +366,12 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
             port = user_input.get(CONF_PORT)
             unit_id = user_input.get(CONF_UNIT_ID)
             device_version = user_input.get(CONF_DEVICE_VERSION)
+            poll_timeout = float(
+                user_input.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT)
+            )
+            unit_timeout = float(
+                user_input.get(CONF_UNIT_TIMEOUT, DEFAULT_UNIT_TIMEOUT)
+            )
 
             # Validate ranges
             if not (1 <= int(port) <= 65535):
@@ -373,7 +381,7 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
 
             if not errors:
                 error = await async_test_modbus_connection(
-                    self.hass, host, int(port), int(unit_id)
+                    self.hass, host, int(port), int(unit_id), unit_timeout
                 )
                 if error:
                     errors["base"] = error
@@ -383,6 +391,8 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
                     new_data[CONF_PORT] = int(port)
                     new_data[CONF_UNIT_ID] = int(unit_id)
                     new_data[CONF_DEVICE_VERSION] = device_version
+                    new_data[CONF_POLL_TIMEOUT] = poll_timeout
+                    new_data[CONF_UNIT_TIMEOUT] = unit_timeout
                     self.hass.config_entries.async_update_entry(config, data=new_data)
                     self.hass.config_entries.async_schedule_reload(config.entry_id)
                     return await self.async_step_menu()
