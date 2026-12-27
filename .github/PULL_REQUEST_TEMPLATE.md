@@ -13,6 +13,7 @@
 ## Checklist
 
 - [ ] CI checks pass.
+- [ ] Lint, format and tests pass locally (`pre-commit run --all-files` and `pytest tests/ -q`).
 - [ ] Documentation updated if behavior or settings changed.
 - [ ] No secrets, tokens, or personal data added.
 - [ ] Related issue: Closes #

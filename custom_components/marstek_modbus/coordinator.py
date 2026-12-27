@@ -20,14 +20,18 @@ from homeassistant.util import dt as dt_util
 from modbus_connection import ModbusError, ModbusTimeoutError
 from modbus_connection.model import UpdateReport
 
-from .const import DEFAULT_SCAN_INTERVALS, DOMAIN
+from .const import (
+    CONF_POLL_TIMEOUT,
+    DEFAULT_POLL_TIMEOUT,
+    DEFAULT_SCAN_INTERVALS,
+    DOMAIN,
+)
 from .venus import VenusDevice
 
 _LOGGER = logging.getLogger(__name__)
 
 # How long after a write the written sub-system is read back.
 POST_WRITE_REFRESH_SECONDS = 3.5
-MODBUS_POLL_TIMEOUT_SECONDS = 5.0
 TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 180.0
 PARTIAL_TIMEOUT_RECOVERY_THRESHOLD = 3
 # Consecutive ticks with timeout(s) before a hard reconnect is attempted.
@@ -90,6 +94,9 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         # Sub-systems whose last read failed.
         self.failed: set[str] = set()
         self.set_scan_intervals(scan_intervals(entry.options))
+        self.poll_timeout = entry.options.get(
+            CONF_POLL_TIMEOUT, entry.data.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT)
+        )
         entry.async_on_unload(self._cancel_refreshes)
 
     @property
@@ -187,7 +194,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             return
         try:
             report = await asyncio.wait_for(
-                self.device.async_poll(names), timeout=MODBUS_POLL_TIMEOUT_SECONDS
+                self.device.async_poll(names), timeout=self.poll_timeout
             )
             timed_out = tuple(
                 name
@@ -256,7 +263,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 ) from probe_err
             try:
                 report = await asyncio.wait_for(
-                    self.device.async_poll(names), timeout=MODBUS_POLL_TIMEOUT_SECONDS
+                    self.device.async_poll(names), timeout=self.poll_timeout
                 )
             except (ModbusError, TimeoutError) as retry_err:
                 self._report_connection_lost(retry_err)
@@ -324,7 +331,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         try:
             report = await asyncio.wait_for(
                 self.device.async_poll((component,)),
-                timeout=MODBUS_POLL_TIMEOUT_SECONDS,
+                timeout=self.poll_timeout,
             )
         except (ModbusError, TimeoutError) as err:
             _LOGGER.debug("Reading %s back after a write failed: %s", component, err)

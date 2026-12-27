@@ -12,7 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from modbus_connection import ModbusTcpParams
 
 from . import binary_sensor, button, number, select, sensor, switch
-from .const import DEFAULT_UNIT_ID, DOMAIN, MODELS
+from .const import DEFAULT_UNIT_ID, DEFAULT_UNIT_TIMEOUT, DOMAIN, MODELS
 from .coordinator import MarstekConfigEntry, MarstekCoordinator
 from .entity import required_fields
 from .venus import VenusDevice
@@ -44,6 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MarstekConfigEntry) -> b
         ModbusTcpParams(host=entry.data["host"], port=entry.data["port"]),
         entry.data.get("unit_id", DEFAULT_UNIT_ID),
     )
+    unit.require_timeout(entry.data.get("unit_timeout", DEFAULT_UNIT_TIMEOUT))
     device = MODELS[model_name(entry.data.get("device_version"))](unit)
     if (spacing_ms := entry.data.get("message_wait_milliseconds")) is not None:
         unit.set_message_spacing(spacing_ms / 1000)

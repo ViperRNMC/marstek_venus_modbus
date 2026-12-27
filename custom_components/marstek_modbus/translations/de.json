@@ -3,21 +3,25 @@
     "step": {
       "user": {
         "title": "Mit Marstek Venus per Modbus verbinden",
-        "description": "Modbus TCP Verbindungsdetails eingeben",
+        "description": "Modbus TCP Verbindungsdetails und Timeouts eingeben",
         "data": {
           "host": "IP-Adresse",
           "port": "Port",
           "unit_id": "Unit-ID",
+          "poll_timeout": "Abfrage-Timeout (s)",
+          "unit_timeout": "Unit-Anfrage-Timeout (s)",
           "device_version": "Geräteversion"
         }
       },
       "reconfigure": {
         "title": "Marstek Venus Modbus neu konfigurieren",
-        "description": "Geräteversion korrigieren oder Modbus-TCP-Verbindung ändern",
+        "description": "Geräteversion korrigieren oder Modbus-TCP-Verbindung und Timeouts ändern",
         "data": {
           "host": "IP-Adresse",
           "port": "Port",
           "unit_id": "Unit-ID",
+          "poll_timeout": "Abfrage-Timeout (s)",
+          "unit_timeout": "Unit-Anfrage-Timeout (s)",
           "device_version": "Geräteversion"
         }
       }
@@ -76,11 +80,13 @@
       },
       "connection": {
         "title": "Verbindungsdetails bearbeiten",
-        "description": "Ändern Sie Host, Port und Unit-ID für Modbus TCP",
+        "description": "Ändern Sie Host, Port, Unit-ID und Timeout-Parameter für Modbus TCP",
         "data": {
           "host": "IP-Adresse",
           "port": "Port",
           "unit_id": "Unit-ID",
+          "poll_timeout": "Abfrage-Timeout (s)",
+          "unit_timeout": "Unit-Anfrage-Timeout (s)",
           "device_version": "Geräteversion"
         }
       }

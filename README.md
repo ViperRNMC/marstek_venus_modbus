@@ -42,6 +42,15 @@ This is a custom HACS-compatible integration for Marstek Venus battery systems, 
 - Fully local, no cloud required
 
 
+## 🔒 Privacy and data handling
+
+- **No cloud, telemetry or analytics.** The integration contains no code that sends data to Marstek, to Home Assistant Cloud or to any third party. It only sends Modbus TCP requests to the IP address and port you enter — your own gateway/battery on your network — and reads the registers that back its entities. Values stay in your Home Assistant instance.
+- **No credentials to store.** There is no password or API token; the configuration only holds connection details (host, port, unit ID and timeouts).
+- **Diagnostics** (what you download when you request it) contains the last-poll state and a raw register map, with the battery's serial number and Bluetooth MAC address removed (registers 31200–31209, 30304–30309 and 30402–30407). It does not contain the host address or any credentials. Registers can still be device-specific, so review them before sharing publicly.
+- **Cloud status sensor:** this is a value read from the battery's register (30302), not a connection to Marstek's cloud.
+- **Separate services:** HACS and Home Assistant update checks are external to this integration and follow their own privacy policies.
+
+
 ## 🚀 Installation
 
 1. Add this repository to HACS **Integrations → Custom repositories**
@@ -67,6 +76,8 @@ This is a custom HACS-compatible integration for Marstek Venus battery systems, 
 | `port` | integer | `502` | TCP port of the Modbus gateway |
 | `unit_id` | integer (1-255) | `1` | Modbus unit ID / slave ID |
 | `device_version` | enum | `E v1/v2` | Battery model: `A`, `D`, `E v1/v2`, `E v3`, `E Max` |
+| `poll_timeout` | number (seconds) | `30` | Maximum time for a whole polling tick before the integration retries/reconnects |
+| `unit_timeout` | number (seconds) | `45` | Timeout for a single Modbus request (must be higher than `poll_timeout`) |
 | `high` | number (seconds) | `10` | Polling interval for fast-changing sensors (power, voltage, current, SOC, state) |
 | `low` | number (seconds) | `60` | Polling interval for slow sensors (totals, diagnostics, firmware, device info) |
 
@@ -84,6 +95,10 @@ Notes:
 - The coordinator will combine adjacent due registers into a single block read when possible.
 - If a block read fails, the integration falls back to individual reads for the affected entities.
 - Disabled entities are normally skipped, except when they are required as dependencies for calculated sensors.
+
+### Timeouts
+
+Each poll is bounded by `poll_timeout` (default 30 seconds) and each individual Modbus request by `unit_timeout` (default 45 seconds, kept above the poll timeout). Slow or flaky WiFi bridges such as the Elfin EW11 can need more time; raise both under **Settings → Devices & Services → Marstek Venus Modbus → Configure → Connection** (or reconfigure the integration).
 
 
 ## ✅ Tested Devices for Modbus TCP
