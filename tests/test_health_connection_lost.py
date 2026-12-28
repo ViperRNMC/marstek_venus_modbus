@@ -296,6 +296,41 @@ async def test_connection_loss_creates_health_issue(
     assert "Cannot reach the battery" in caplog.text
 
 
+async def test_connection_loss_issue_reopens_after_dismissal(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    setup_integration: MockConfigEntry,
+    unit: MockModbusUnit,
+    caplog,
+) -> None:
+    """A dismissed connection-lost issue re-opens on the next loss."""
+    entry = setup_integration
+    caplog.set_level(logging.WARNING)
+
+    unit.fail_requests(ModbusConnectionError())
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry))
+    assert issue is not None
+    ir.async_get(hass).async_ignore(DOMAIN, issue_id(entry), ignore=True)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry))
+    assert issue is not None
+    assert issue.dismissed_version is not None
+
+    coordinator = setup_integration.runtime_data
+    coordinator._consecutive_connection_ticks = 0
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry))
+    assert issue is not None
+    assert issue.dismissed_version is None
+    assert "Cannot reach the battery" in caplog.text
+
+
 async def test_connection_loss_issue_clears_on_recovery(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
