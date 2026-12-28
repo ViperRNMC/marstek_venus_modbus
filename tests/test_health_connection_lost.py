@@ -699,3 +699,50 @@ async def test_write_waits_for_poll(
 
     assert write_started.is_set()
     assert not coordinator._busy.locked()
+
+
+async def test_health_status_sensor_transitions(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    setup_integration: MockConfigEntry,
+    unit: MockModbusUnit,
+) -> None:
+    """The diagnostic sensor exposes OK, DEGRADED and LINK_LOST."""
+    coordinator = setup_integration.runtime_data
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{setup_integration.entry_id}_health_status"
+    )
+    assert entity_id is not None
+    assert hass.states.get(entity_id).state == "OK"
+
+    # One slow sub-system: degraded, but the rest still update.
+    coordinator.failed = {"control"}
+    coordinator.async_update_listeners()
+    assert hass.states.get(entity_id).state == "DEGRADED"
+
+    # Recovery clears the degraded state.
+    coordinator.failed.clear()
+    coordinator.async_update_listeners()
+    assert hass.states.get(entity_id).state == "OK"
+
+    # Full recovery.
+    unit.fail_requests(None)
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "OK"
+
+    # Total loss: link lost.
+    unit.fail_requests(ModbusConnectionError())
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "LINK_LOST"
+
+    # Recovery returns to OK.
+    unit.fail_requests(None)
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "OK"
+    assert coordinator.last_success is not None

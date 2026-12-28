@@ -691,6 +691,13 @@ LAST_SUCCESS_DESCRIPTION = MarstekSensorEntityDescription(
     icon="mdi:clock-check-outline",
 )
 
+HEALTH_STATUS_DESCRIPTION = MarstekSensorEntityDescription(
+    key="health_status",
+    component="",
+    entity_category=EntityCategory.DIAGNOSTIC,
+    icon="mdi:heart-pulse",
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -711,6 +718,7 @@ async def async_setup_entry(
     async_add_entities(
         [MarstekLastSuccessSensor(coordinator, LAST_SUCCESS_DESCRIPTION)]
     )
+    async_add_entities([MarstekHealthSensor(coordinator, HEALTH_STATUS_DESCRIPTION)])
 
 
 class MarstekLastSuccessSensor(MarstekEntity, SensorEntity):
@@ -727,6 +735,26 @@ class MarstekLastSuccessSensor(MarstekEntity, SensorEntity):
     def available(self) -> bool:
         """Available only once the battery has answered at least once."""
         return self.coordinator.last_success is not None
+
+
+class MarstekHealthSensor(MarstekEntity, SensorEntity):
+    """OK, DEGRADED (partial failures) or LINK_LOST (no successful poll)."""
+
+    entity_description: MarstekSensorEntityDescription
+
+    @property
+    def native_value(self) -> str:
+        """Return the current health state."""
+        if not self.coordinator.last_update_success:
+            return "LINK_LOST"
+        if self.coordinator.failed:
+            return "DEGRADED"
+        return "OK"
+
+    @property
+    def available(self) -> bool:
+        """Always available; the state itself exposes the loss."""
+        return True
 
 
 class MarstekSensor(MarstekEntity, SensorEntity):

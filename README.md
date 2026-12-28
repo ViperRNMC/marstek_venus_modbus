@@ -99,6 +99,13 @@ Notes:
 
 Each individual Modbus request is bounded by `unit_timeout` (default 45 seconds). There is no separate whole-poll timeout: the shared Modbus connection and `modbus-connection` apply the per-request timeout, so a slow sub-system is reported as failed in the partial poll instead of cancelling the whole tick. Slow or flaky WiFi bridges such as the Elfin EW11 can need more time; raise `unit_timeout` under **Settings → Devices & Services → Marstek Venus Modbus → Configure → Connection** (or reconfigure the integration).
 
+### Health status and diagnostics
+
+- The diagnostic sensor **Health status** reports `OK`, `DEGRADED` (at least one sub-system failed but the poll recovered) or `LINK_LOST` (the last poll did not succeed).
+- The diagnostic binary sensor **Modbus Connection** is off when the last poll did not succeed, so it can be used directly in automations.
+- A repair issue is opened when the connection is lost and cleared after a successful poll. Repeated failed ticks stay at debug level; the warning and issue are emitted on the transition only.
+- Logs distinguish a first-component timeout (reordered behind the rest, no disconnect) from a confirmed total loss or connection error (reconnect after the required consecutive ticks and 180 s cooldown). See the troubleshooting section for what to include in a bug report.
+
 
 ## ✅ Tested Devices for Modbus TCP
 

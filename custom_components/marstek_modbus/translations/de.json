@@ -580,6 +580,14 @@
       },
       "last_successful_update": {
         "name": "Letzte erfolgreiche Aktualisierung"
+      },
+      "health_status": {
+        "name": "Gesundheitsstatus",
+        "state": {
+          "OK": "OK",
+          "DEGRADED": "Degradiert",
+          "LINK_LOST": "Verbindungsverlust"
+        }
       }
     },
     "binary_sensor": {

@@ -821,7 +821,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "E v1/v2",
             {
-                "sensor": 45,
+                "sensor": 46,
                 "binary_sensor": 4,
                 "select": 9,
                 "switch": 8,
@@ -832,7 +832,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "E v3",
             {
-                "sensor": 61,
+                "sensor": 62,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
@@ -843,7 +843,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "D",
             {
-                "sensor": 128,
+                "sensor": 129,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
@@ -854,7 +854,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "A",
             {
-                "sensor": 140,
+                "sensor": 141,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
