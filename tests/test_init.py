@@ -492,50 +492,83 @@ async def test_totals_hold_while_the_battery_is_away(
     assert state(hass, entry, "binary_sensor", "modbus_connection") == "off"
 
 
-async def test_first_read_timeout_is_reordered_and_retried_once(
+async def test_first_read_timeout_polls_rest_once(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A timeout before any response moves the first sub-system behind the rest."""
+    """A timeout before any response moves the first sub-system behind the rest.
+
+    The follow-up poll covers only the remaining sub-systems; the first one is
+    recorded as failed rather than re-polled, so the tick does not double its
+    worst-case latency.
+    """
+    from unittest.mock import call
+
+    from modbus_connection import ModbusTimeoutError
+    from modbus_connection.model import UpdateReport
+
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
     coordinator._consecutive_timeout_ticks = 1
     disconnect = AsyncMock()
-    poll = AsyncMock(
-        side_effect=[
-            ModbusTimeoutError("response timeout"),
-            UpdateReport(updated={"battery"}),
-        ]
-    )
+
+    async def fake_poll(names, report=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ModbusTimeoutError("response timeout")
+        return UpdateReport(
+            updated=set(names),
+            failed={"battery": ModbusTimeoutError("response timeout")},
+        )
+
+    calls = 0
+    poll = AsyncMock(side_effect=fake_poll)
     monkeypatch.setattr(unit, "disconnect", disconnect)
     monkeypatch.setattr(coordinator.device, "async_poll", poll)
 
     await coordinator._async_update_data()
 
     disconnect.assert_not_awaited()
-    assert poll.await_count == 2
-    assert coordinator.failed == set()
+    assert poll.await_count >= 2
+    assert poll.await_args_list[0] == call(list(coordinator.polled))
+    assert poll.await_args_list[1] == call(list(coordinator.polled[1:]))
+    assert coordinator.failed == {"battery"}
 
 
-async def test_first_timeout_does_not_disconnect(
+async def test_first_timeout_with_rest_healthy_does_not_disconnect(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A single transient timeout must not drop the connection."""
+    """A first-component timeout with a healthy rest must not drop the link."""
+    from modbus_connection import ModbusTimeoutError
+    from modbus_connection.model import UpdateReport
+
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
     disconnect = AsyncMock()
-    poll = AsyncMock(side_effect=ModbusTimeoutError("response timeout"))
-    monkeypatch.setattr(unit, "disconnect", disconnect)
-    monkeypatch.setattr(coordinator.device, "async_poll", poll)
+    calls = 0
 
-    with pytest.raises(UpdateFailed, match="Error talking to the battery"):
-        await coordinator._async_update_data()
+    async def fake_poll(names, report=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ModbusTimeoutError("response timeout")
+        return UpdateReport(
+            updated=set(names),
+            failed={"battery": ModbusTimeoutError("response timeout")},
+        )
+
+    monkeypatch.setattr(unit, "disconnect", disconnect)
+    monkeypatch.setattr(coordinator.device, "async_poll", fake_poll)
+
+    await coordinator._async_update_data()
 
     disconnect.assert_not_awaited()
-    assert poll.await_count == 2
+    assert calls >= 2
+    assert coordinator.failed == {"battery"}
 
 
 async def test_timeout_recovery_is_bounded_and_cooled_down(
@@ -565,6 +598,8 @@ async def test_timeout_recovery_is_bounded_and_cooled_down(
         await coordinator._async_update_data()
 
     disconnect.assert_awaited_once()
+    # First tick: full, rest, then the post-reconnect full poll. Second tick:
+    # the full poll is inside the recovery cooldown and does not reorder/rest.
     assert poll.await_count == 4
 
 
