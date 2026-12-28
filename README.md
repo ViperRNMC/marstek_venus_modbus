@@ -7,6 +7,14 @@
 
 This is a custom HACS-compatible integration for Marstek Venus battery systems, using **Modbus TCP** via an RS485-to-WiFi gateway or direct Ethernet where supported (e.g. Venus E3). No YAML required. The integration provides sensors, switches and number controls to monitor and manage the battery directly from Home Assistant.
 
+## 2026.12.5.b1 — beta
+
+- Fase 1: no outer whole-poll `wait_for`; per-request `unit_timeout` only; first-component reordering; two-tick/180 s reconnect policy; one lock for polls/writes/readbacks; generation-guarded write readbacks; transition-only repair issue/logs; fixed reauth flow.
+- Fase 2: diagnostic `Health status` sensor (`OK` / `DEGRADED` / `LINK_LOST`), the existing Modbus Connection binary sensor, and documentation for data update, use cases, examples and troubleshooting.
+- Fase 3: documentation for data update/use cases/troubleshooting/examples and completed quality-scale rules for docs, stale devices and async dependency. Full Platinum still needs entity category/device-class, icon translations, coverage and strict typing.
+- Migration: `poll_timeout` is gone; use `unit_timeout` (default 45 s). Existing entries without the key use the default.
+- Not included in this beta: full Platinum quality scale, hardware/runtime certification, and root-cause fixes for #344/#345/#330/#338 without new logs/diagnostics.
+
 
 ### 🧩 Requirements
 
