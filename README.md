@@ -10,7 +10,7 @@ This is a custom HACS-compatible integration for Marstek Venus battery systems, 
 ## 2026.12.5.b1 — beta
 
 - Fase 1: no outer whole-poll `wait_for`; per-request `unit_timeout` only; first-component reordering; two-tick/180 s reconnect policy; one lock for polls/writes/readbacks; generation-guarded write readbacks; transition-only repair issue/logs; fixed reauth flow.
-- Fase 2: diagnostic `Health status` sensor (`OK` / `DEGRADED` / `LINK_LOST`), the existing Modbus Connection binary sensor, and documentation for data update, use cases, examples and troubleshooting.
+- Fase 2: diagnostic `Health status` sensor (`ok` / `degraded` / `link_lost`), the existing Modbus Connection binary sensor, and documentation for data update, use cases, examples and troubleshooting.
 - Fase 3: documentation for data update/use cases/troubleshooting/examples and completed quality-scale rules for docs, stale devices and async dependency. Full Platinum still needs entity category/device-class, icon translations, coverage and strict typing.
 - Migration: `poll_timeout` is gone; use `unit_timeout` (default 45 s). Existing entries without the key use the default.
 - Not included in this beta: full Platinum quality scale, hardware/runtime certification, and root-cause fixes for #344/#345/#330/#338 without new logs/diagnostics.
@@ -126,7 +126,7 @@ Each individual Modbus request is bounded by `unit_timeout` (default 45 seconds)
 
 - **Monitoring:** dashboards with SOC, power, voltage/current, temperatures, inverter state and the health status; the binary Modbus Connection sensor is useful for presence/link automations.
 - **Energy/statistics:** HA long-term statistics and the energy dashboard can use the power/energy sensors; totals are restored across restarts where applicable.
-- **Automations:** react to `health_status` (`DEGRADED`/`LINK_LOST`), the connection binary sensor, or alerts from the repair issue; use the diagnostic entities to avoid extra polling.
+- **Automations:** react to `health_status` (`degraded`/`link_lost`), the connection binary sensor, or alerts from the repair issue; use the diagnostic entities to avoid extra polling.
 - **Export:** Home Assistant dashboards/statistics and the integration's diagnostic data (with serial/MAC scrubbing) are the supported export paths; there is no separate cloud export.
 
 ### Examples
