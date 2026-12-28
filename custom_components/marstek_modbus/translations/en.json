@@ -584,9 +584,9 @@
       "health_status": {
         "name": "Health status",
         "state": {
-          "OK": "OK",
-          "DEGRADED": "Degraded",
-          "LINK_LOST": "Link lost"
+          "ok": "OK",
+          "degraded": "Degraded",
+          "link_lost": "Link lost"
         }
       }
     },

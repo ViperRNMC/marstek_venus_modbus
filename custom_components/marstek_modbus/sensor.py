@@ -738,7 +738,7 @@ class MarstekLastSuccessSensor(MarstekEntity, SensorEntity):
 
 
 class MarstekHealthSensor(MarstekEntity, SensorEntity):
-    """OK, DEGRADED (partial failures) or LINK_LOST (no successful poll)."""
+    """ok, degraded (partial failures) or link_lost (no successful poll)."""
 
     entity_description: MarstekSensorEntityDescription
 
@@ -746,10 +746,10 @@ class MarstekHealthSensor(MarstekEntity, SensorEntity):
     def native_value(self) -> str:
         """Return the current health state."""
         if not self.coordinator.last_update_success:
-            return "LINK_LOST"
+            return "link_lost"
         if self.coordinator.failed:
-            return "DEGRADED"
-        return "OK"
+            return "degraded"
+        return "ok"
 
     @property
     def available(self) -> bool:

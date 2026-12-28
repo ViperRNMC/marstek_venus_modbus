@@ -713,36 +713,36 @@ async def test_health_status_sensor_transitions(
         "sensor", DOMAIN, f"{setup_integration.entry_id}_health_status"
     )
     assert entity_id is not None
-    assert hass.states.get(entity_id).state == "OK"
+    assert hass.states.get(entity_id).state == "ok"
 
     # One slow sub-system: degraded, but the rest still update.
     coordinator.failed = {"control"}
     coordinator.async_update_listeners()
-    assert hass.states.get(entity_id).state == "DEGRADED"
+    assert hass.states.get(entity_id).state == "degraded"
 
     # Recovery clears the degraded state.
     coordinator.failed.clear()
     coordinator.async_update_listeners()
-    assert hass.states.get(entity_id).state == "OK"
+    assert hass.states.get(entity_id).state == "ok"
 
     # Full recovery.
     unit.fail_requests(None)
     freezer.tick(timedelta(seconds=10))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get(entity_id).state == "OK"
+    assert hass.states.get(entity_id).state == "ok"
 
     # Total loss: link lost.
     unit.fail_requests(ModbusConnectionError())
     freezer.tick(timedelta(seconds=10))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get(entity_id).state == "LINK_LOST"
+    assert hass.states.get(entity_id).state == "link_lost"
 
     # Recovery returns to OK.
     unit.fail_requests(None)
     freezer.tick(timedelta(seconds=10))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get(entity_id).state == "OK"
+    assert hass.states.get(entity_id).state == "ok"
     assert coordinator.last_success is not None

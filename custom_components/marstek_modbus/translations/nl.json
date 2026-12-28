@@ -588,9 +588,9 @@
       "health_status": {
         "name": "Gezondheidsstatus",
         "state": {
-          "OK": "OK",
-          "DEGRADED": "Gedegradeerd",
-          "LINK_LOST": "Verbindingsverlies"
+          "ok": "OK",
+          "degraded": "Gedegradeerd",
+          "link_lost": "Verbindingsverlies"
         }
       }
     },
