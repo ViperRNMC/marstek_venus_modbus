@@ -738,7 +738,7 @@ class MarstekLastSuccessSensor(MarstekEntity, SensorEntity):
 
 
 class MarstekHealthSensor(MarstekEntity, SensorEntity):
-    """ok, degraded (partial failures) or link_lost (no successful poll)."""
+    """ok, degraded (partial/total single tick) or link_lost (confirmed/repeated outage)."""
 
     entity_description: MarstekSensorEntityDescription
 
@@ -747,7 +747,7 @@ class MarstekHealthSensor(MarstekEntity, SensorEntity):
         """Return the current health state."""
         if self.coordinator.last_success is None:
             return "link_lost"
-        if not self.coordinator.last_update_success:
+        if self.coordinator.link_lost:
             return "link_lost"
         if self.coordinator.failed:
             return "degraded"
