@@ -9,7 +9,12 @@
           "port": "Port",
           "unit_id": "Unit-ID",
           "unit_timeout": "Unit-Anfrage-Timeout (s)",
-          "device_version": "Geräteversion"
+          "device_version": "Geräteversion",
+          "device_version|E v1/v2": "Venus E v1/v2",
+          "device_version|E v3": "Venus E v3",
+          "device_version|E Max": "Venus E Max",
+          "device_version|D": "Venus D",
+          "device_version|A": "Venus A"
         }
       },
       "reconfigure": {
@@ -20,6 +25,13 @@
           "port": "Port",
           "unit_id": "Unit-ID",
           "unit_timeout": "Unit-Anfrage-Timeout (s)",
+          "device_version": "Geräteversion"
+        }
+      },
+      "reauth": {
+        "title": "Marstek Venus Modbus neu authentifizieren",
+        "description": "Gerätemodell/-version für diesen Eintrag aktualisieren",
+        "data": {
           "device_version": "Geräteversion"
         }
       }

@@ -7,14 +7,9 @@
 
 This is a custom HACS-compatible integration for Marstek Venus battery systems, using **Modbus TCP** via an RS485-to-WiFi gateway or direct Ethernet where supported (e.g. Venus E3). No YAML required. The integration provides sensors, switches and number controls to monitor and manage the battery directly from Home Assistant.
 
-## 2026.12.5.b1 — beta
+## Branch status: Fase 1 review record
 
-- Fase 1: no outer whole-poll `wait_for`; per-request `unit_timeout` only; first-component reordering; two-tick/180 s reconnect policy; one lock for polls/writes/readbacks; generation-guarded write readbacks; transition-only repair issue/logs; fixed reauth flow.
-- Fase 2: diagnostic `Health status` sensor (`ok` / `degraded` / `link_lost`), the existing Modbus Connection binary sensor, and documentation for data update, use cases, examples and troubleshooting.
-- Fase 3: documentation for data update/use cases/troubleshooting/examples and completed quality-scale rules for docs and async dependency; stale-device/discovery rules are exempted (no dynamic devices). Full Platinum still needs entity category/device-class, icon translations, coverage and strict typing.
-- Migration: `poll_timeout` is gone; use `unit_timeout` (default 45 s). Old `poll_timeout` values remain inert in entry data but are ignored; entries without `unit_timeout` use the default.
-- Fixed: reauth reloads the entry after updating the device model; reconnect liveness probes have a 10 s total budget, separate from the per-request Modbus timeout; an empty poll report raises a clear `UpdateFailed` instead of an `IndexError`; a first-component timeout now polls only the remaining sub-systems with a 15 s budget, and a failed reorder reconnects immediately instead of doubling the tick.
-- Not included in this beta: full Platinum quality scale, hardware/runtime certification, and root-cause fixes for #344/#345/#330/#338 without new logs/diagnostics.
+This branch contains Fase 1 only. It is a review record, not an independently releasable beta. The Fase 2 health sensor, Fase 3 quality closure and the 2026.12.5.b1 manifest/release notes are in `release/12.5.b1` (PR #349); this branch's manifest intentionally remains 2026.12.2. The README sections below are inherited from the integrated README and are reference-only on this branch.
 
 
 ### 🧩 Requirements
@@ -145,7 +140,7 @@ cards:
   - type: conditional
     conditions:
       - condition: state
-        entity: sensor.marstek_health_status
+        entity: sensor.marstek_battery_health_status
         state: "degraded"
     card:
       type: markdown
@@ -166,7 +161,7 @@ action:
       message: "Marstek battery link lost"
 ```
 
-The examples use the `marstek_battery` prefix for readability; replace it with the prefix of your device/entry title. `sensor.marstek_battery_health_status` follows the same prefix as the battery entities. The health sensor is diagnostic, so show it in your dashboard via the entity's visibility/settings if it is not already visible.
+The examples use the `marstek_battery` prefix for battery/health entities; the connection binary sensor uses `binary_sensor.marstek_modbus_connection`. Replace the battery prefix with the prefix of your device/entry title. `sensor.marstek_battery_health_status` follows the same prefix as the battery entities. The health sensor is diagnostic, so show it in your dashboard via the entity's visibility/settings if it is not already visible.
 
 ### Troubleshooting
 
