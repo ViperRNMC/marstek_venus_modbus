@@ -32,6 +32,8 @@ TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 180.0
 REQUIRED_CONSECUTIVE_TIMEOUTS = 2
 RECONNECT_PROBE_ATTEMPTS = 3
 RECONNECT_PROBE_DELAY_SECONDS = 0.3
+# Total budget for reconnect liveness probes, separate from the per-request Modbus timeout.
+RECONNECT_PROBE_BUDGET_SECONDS = 10.0
 
 # Repair issue reported in the device health panel when the battery is unreachable.
 CONNECTION_LOST_ISSUE_KEY = "connection_lost"
@@ -175,14 +177,22 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             await self.device.modbus_unit.disconnect()
         except Exception as disconnect_err:
             _LOGGER.debug("Disconnect before reconnect failed: %s", disconnect_err)
-        for attempt in range(1, RECONNECT_PROBE_ATTEMPTS + 1):
-            try:
-                await self.device.battery.async_update()
-                return
-            except ModbusError as err:
-                _LOGGER.debug("Liveness probe attempt %d failed: %s", attempt, err)
-            if attempt < RECONNECT_PROBE_ATTEMPTS:
-                await asyncio.sleep(RECONNECT_PROBE_DELAY_SECONDS)
+        try:
+            async with asyncio.timeout(RECONNECT_PROBE_BUDGET_SECONDS):
+                for attempt in range(1, RECONNECT_PROBE_ATTEMPTS + 1):
+                    try:
+                        await self.device.battery.async_update()
+                        return
+                    except ModbusError as err:
+                        _LOGGER.debug(
+                            "Liveness probe attempt %d failed: %s", attempt, err
+                        )
+                    if attempt < RECONNECT_PROBE_ATTEMPTS:
+                        await asyncio.sleep(RECONNECT_PROBE_DELAY_SECONDS)
+        except TimeoutError as exc:
+            raise ModbusTimeoutError(
+                f"Reconnect probe budget exceeded for {self.config_entry.title}"
+            ) from exc
         raise ModbusTimeoutError(
             f"Battery did not answer after reconnect: {self.config_entry.title}"
         )
@@ -348,10 +358,10 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             self._consecutive_timeout_ticks = 0
         if not report.updated:
             errors = list(report.failed.values())
+            if not errors:
+                raise UpdateFailed("Empty poll report: no sub-system updated or failed")
             self._report_connection_lost(errors[0])
-            raise UpdateFailed(
-                f"No sub-system answered: {errors[0]}"
-            ) from ExceptionGroup("every sub-system failed", errors)
+            raise UpdateFailed(f"No sub-system answered: {errors[0]}") from errors[0]
         for group in due:
             self._last_polled[group] = now
         self._record(report)
