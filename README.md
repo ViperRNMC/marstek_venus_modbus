@@ -12,7 +12,7 @@ This is a custom HACS-compatible integration for Marstek Venus battery systems, 
 - Fase 1: no outer whole-poll `wait_for`; per-request `unit_timeout` only; first-component reordering; two-tick/180 s reconnect policy; one lock for polls/writes/readbacks; generation-guarded write readbacks; transition-only repair issue/logs; fixed reauth flow.
 - Fase 2: diagnostic `Health status` sensor (`ok` / `degraded` / `link_lost`), the existing Modbus Connection binary sensor, and documentation for data update, use cases, examples and troubleshooting.
 - Fase 3: documentation for data update/use cases/troubleshooting/examples and completed quality-scale rules for docs, stale devices and async dependency. Full Platinum still needs entity category/device-class, icon translations, coverage and strict typing.
-- Migration: `poll_timeout` is gone; use `unit_timeout` (default 45 s). Existing entries without the key use the default.
+- Migration: `poll_timeout` is gone; use `unit_timeout` (default 45 s). Old `poll_timeout` values are ignored; entries without `unit_timeout` use the default.
 - Fixed: reauth reloads the entry after updating the device model; reconnect liveness probes have a 10 s total budget, separate from the per-request Modbus timeout; an empty poll report raises a clear `UpdateFailed` instead of an `IndexError`.
 - Not included in this beta: full Platinum quality scale, hardware/runtime certification, and root-cause fixes for #344/#345/#330/#338 without new logs/diagnostics.
 
