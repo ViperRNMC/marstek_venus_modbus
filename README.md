@@ -106,6 +106,65 @@ Each individual Modbus request is bounded by `unit_timeout` (default 45 seconds)
 - A repair issue is opened when the connection is lost and cleared after a successful poll. Repeated failed ticks stay at debug level; the warning and issue are emitted on the transition only.
 - Logs distinguish a first-component timeout (reordered behind the rest, no disconnect) from a confirmed total loss or connection error (reconnect after the required consecutive ticks and 180 s cooldown). See the troubleshooting section for what to include in a bug report.
 
+### Data update
+
+- Fast groups (power, voltage, current, SOC, state) are polled every 10 seconds by default; slow groups (totals, diagnostics, firmware, device information) every 60 seconds. Both intervals are configurable.
+- A poll returns a partial report when a sub-system times out: the healthy sub-systems update, the failed one becomes unavailable, and the health sensor shows `DEGRADED`. Only a poll where nothing answers becomes `LINK_LOST` and raises `UpdateFailed`.
+- `last_successful_update` keeps the last successful full/partial poll time; it is not reset by a temporary failure. It is a diagnostic timestamp, not a health guarantee.
+- A reload or restart does not clear the last-known values; restored/total sensors keep their last value while the battery is unreachable.
+- Writes are acknowledged by the device, then the written sub-system is read back after 3.5 seconds. A readback mismatch logs a warning but does not revert the write.
+
+### Use cases
+
+- **Monitoring:** dashboards with SOC, power, voltage/current, temperatures, inverter state and the health status; the binary Modbus Connection sensor is useful for presence/link automations.
+- **Energy/statistics:** HA long-term statistics and the energy dashboard can use the power/energy sensors; totals are restored across restarts where applicable.
+- **Automations:** react to `health_status` (`DEGRADED`/`LINK_LOST`), the connection binary sensor, or alerts from the repair issue; use the diagnostic entities to avoid extra polling.
+- **Export:** Home Assistant dashboards/statistics and the integration's diagnostic data (with serial/MAC scrubbing) are the supported export paths; there is no separate cloud export.
+
+### Examples
+
+```yaml
+# Dashboard: show battery state and link/health diagnostics
+type: vertical-stack
+cards:
+  - type: entities
+    entities:
+      - sensor.marstek_battery_soc
+      - sensor.marstek_battery_power
+      - binary_sensor.marstek_modbus_connection
+      - sensor.marstek_health_status
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: sensor.marstek_health_status
+        state: "DEGRADED"
+    card:
+      type: markdown
+      content: "One or more sub-systems are degraded; the rest of the integration is still updating."
+```
+
+```yaml
+# Automation: notify on a real link loss, not on a transient degraded tick
+alias: Marstek link lost
+trigger:
+  - platform: state
+    entity_id: sensor.marstek_health_status
+    from: "OK"
+    to: "LINK_LOST"
+action:
+  - service: notify.notify
+    data:
+      message: "Marstek battery link lost"
+```
+
+### Troubleshooting
+
+1. Check **Health status** and **Modbus Connection** first. `OK` with stale values usually means the poll/interval is too slow for the entity; `DEGRADED` means one sub-system is failing; `LINK_LOST` means the last poll failed.
+2. Open the integration logs (Settings → System → Logs, or the integration's logs). Include the timestamp, health state, and the first/last error lines. For a bug report, attach **Diagnostics** after scrubbing serial/MAC data; the diagnostics intentionally omit personal registers.
+3. Timeouts: raise `unit_timeout` for slow WiFi bridges (e.g. Elfin EW11), not a new whole-poll timeout. A first-component timeout is retried with that component last and should not reconnect; repeated confirmed loss reconnects after two ticks and a 180 s cooldown.
+4. RS485 control mode: an acknowledged write that the battery ignores logs a readback warning. Check the switch state and the device firmware; a write followed by another control write can supersede the readback.
+5. Known issues #344/#345/#330/#338 need logs/diagnostics from the affected setup before a root cause can be confirmed. This README does not claim hardware/runtime coverage for those cases.
+
 
 ## ✅ Tested Devices for Modbus TCP
 

@@ -52,16 +52,16 @@ rules:
   discovery-update-info:
     status: exempt
     comment: No update-info event; entity data comes from the coordinator.
-  docs-data-update: todo
-  docs-examples: todo
+  docs-data-update: done
+  docs-examples: done
   docs-known-limitations: done
   docs-supported-devices: done
   docs-supported-functions: done
-  docs-troubleshooting: todo
-  docs-use-cases: todo
+  docs-troubleshooting: done
+  docs-use-cases: done
   dynamic-devices:
     status: exempt
-    comment: No devices appear after setup.
+    comment: No devices appear after setup; entities are created from the configured device.
   entity-category: todo
   entity-device-class: todo
   entity-disabled-by-default: done
@@ -70,9 +70,13 @@ rules:
   icon-translations: todo
   reconfiguration-flow: done
   repair-issues: done
-  stale-devices: todo
+  stale-devices:
+    status: exempt
+    comment: No devices appear after setup; entities come from the configured device entry.
   # Platinum
-  async-dependency: todo
+  async-dependency:
+    status: done
+    comment: Device I/O is async; config-flow DNS validation uses a short run_in_executor for a single lookup.
   inject-websession:
     status: exempt
     comment: No WebSocket/JS injection; all entities are Home Assistant entities.
