@@ -129,14 +129,24 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         a flaky link does not flood the log.
         """
         if self._connection_lost_reported:
-            _LOGGER.debug(
-                "Cannot reach the battery (%s at %s:%s): %s",
-                self.config_entry.title,
-                self.config_entry.data.get("host"),
-                self.config_entry.data.get("port"),
-                err,
-            )
-            return
+            registry = ir.async_get(self.hass)
+            issue = registry.async_get_issue(DOMAIN, self._connection_lost_issue_id())
+            if issue is not None and issue.dismissed_version is None:
+                _LOGGER.debug(
+                    "Cannot reach the battery (%s at %s:%s): %s",
+                    self.config_entry.title,
+                    self.config_entry.data.get("host"),
+                    self.config_entry.data.get("port"),
+                    err,
+                )
+                return
+            # The issue was dismissed or removed: re-open the health alert on
+            # the next connection loss instead of staying silent.
+            if issue is not None:
+                registry.async_ignore(
+                    DOMAIN, self._connection_lost_issue_id(), ignore=False
+                )
+            self._connection_lost_reported = False
         self._connection_lost_reported = True
         _LOGGER.warning(
             "Cannot reach the battery (%s at %s:%s): %s",
