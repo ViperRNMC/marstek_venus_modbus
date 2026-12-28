@@ -745,6 +745,8 @@ class MarstekHealthSensor(MarstekEntity, SensorEntity):
     @property
     def native_value(self) -> str:
         """Return the current health state."""
+        if self.coordinator.last_success is None:
+            return "link_lost"
         if not self.coordinator.last_update_success:
             return "link_lost"
         if self.coordinator.failed:
@@ -753,8 +755,8 @@ class MarstekHealthSensor(MarstekEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        """Always available; the state itself exposes the loss."""
-        return True
+        """Available only after the first successful poll."""
+        return self.coordinator.last_success is not None
 
 
 class MarstekSensor(MarstekEntity, SensorEntity):
