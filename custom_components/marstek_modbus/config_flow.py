@@ -13,9 +13,7 @@ from homeassistant.helpers.translation import async_get_translations
 from modbus_connection import ModbusTcpParams
 
 from .const import (
-    CONF_POLL_TIMEOUT,
     CONF_UNIT_TIMEOUT,
-    DEFAULT_POLL_TIMEOUT,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVALS,
     DEFAULT_UNIT_ID,
@@ -43,9 +41,6 @@ SCHEMA_HOST_BASE = vol.Schema(
         vol.Required(CONF_HOST): str,
         vol.Optional(CONF_PORT, default=DEFAULT_PORT): int,
         vol.Optional(CONF_UNIT_ID, default=DEFAULT_UNIT_ID): vol.Coerce(int),
-        vol.Optional(CONF_POLL_TIMEOUT, default=DEFAULT_POLL_TIMEOUT): vol.Coerce(
-            float
-        ),
         vol.Optional(CONF_UNIT_TIMEOUT, default=DEFAULT_UNIT_TIMEOUT): vol.Coerce(
             float
         ),
@@ -86,7 +81,6 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             port = user_input.get(CONF_PORT, DEFAULT_PORT)
             device_version = user_input.get(CONF_DEVICE_VERSION, SUPPORTED_VERSIONS[0])
             unit_id = user_input.get(CONF_UNIT_ID, DEFAULT_UNIT_ID)
-            poll_timeout = user_input.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT)
             unit_timeout = user_input.get(CONF_UNIT_TIMEOUT, DEFAULT_UNIT_TIMEOUT)
 
             # Validate port and unit_id ranges
@@ -138,7 +132,6 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_PORT: port,
                         CONF_DEVICE_VERSION: device_version,
                         CONF_UNIT_ID: unit_id,
-                        CONF_POLL_TIMEOUT: poll_timeout,
                         CONF_UNIT_TIMEOUT: unit_timeout,
                     }
                     return self.async_create_entry(title=title, data=data)
@@ -183,10 +176,8 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 try:
                     new_data = dict(entry.data)
                     new_data[CONF_DEVICE_VERSION] = data.get(CONF_DEVICE_VERSION)
-                    await self.hass.config_entries.async_update_entry(
-                        entry, data=new_data
-                    )
-                    return self.async_create_entry(title=entry.title or DOMAIN, data={})
+                    self.hass.config_entries.async_update_entry(entry, data=new_data)
+                    return self.async_abort(reason="reauth_successful")
                 except Exception as exc:
                     _LOGGER.error(
                         "Failed to update config entry during reauth: %s", exc
@@ -221,7 +212,6 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             CONF_HOST: entry.data.get(CONF_HOST, ""),
             CONF_PORT: entry.data.get(CONF_PORT, DEFAULT_PORT),
             CONF_UNIT_ID: entry.data.get(CONF_UNIT_ID, DEFAULT_UNIT_ID),
-            CONF_POLL_TIMEOUT: entry.data.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT),
             CONF_UNIT_TIMEOUT: entry.data.get(CONF_UNIT_TIMEOUT, DEFAULT_UNIT_TIMEOUT),
             CONF_DEVICE_VERSION: entry.data.get(
                 CONF_DEVICE_VERSION, SUPPORTED_VERSIONS[0]
@@ -232,7 +222,6 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             host = user_input[CONF_HOST]
             port = int(user_input[CONF_PORT])
             unit_id = int(user_input[CONF_UNIT_ID])
-            poll_timeout = float(user_input[CONF_POLL_TIMEOUT])
             unit_timeout = float(user_input[CONF_UNIT_TIMEOUT])
             device_version = user_input[CONF_DEVICE_VERSION]
 
@@ -251,7 +240,6 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_HOST: host,
                             CONF_PORT: port,
                             CONF_UNIT_ID: unit_id,
-                            CONF_POLL_TIMEOUT: poll_timeout,
                             CONF_UNIT_TIMEOUT: unit_timeout,
                             CONF_DEVICE_VERSION: device_version,
                         },
@@ -357,7 +345,6 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
             CONF_DEVICE_VERSION: config.data.get(
                 CONF_DEVICE_VERSION, SUPPORTED_VERSIONS[0]
             ),
-            CONF_POLL_TIMEOUT: config.data.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT),
             CONF_UNIT_TIMEOUT: config.data.get(CONF_UNIT_TIMEOUT, DEFAULT_UNIT_TIMEOUT),
         }
 
@@ -366,9 +353,6 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
             port = user_input.get(CONF_PORT)
             unit_id = user_input.get(CONF_UNIT_ID)
             device_version = user_input.get(CONF_DEVICE_VERSION)
-            poll_timeout = float(
-                user_input.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT)
-            )
             unit_timeout = float(
                 user_input.get(CONF_UNIT_TIMEOUT, DEFAULT_UNIT_TIMEOUT)
             )
@@ -391,7 +375,6 @@ class MarstekOptionsFlow(config_entries.OptionsFlow):
                     new_data[CONF_PORT] = int(port)
                     new_data[CONF_UNIT_ID] = int(unit_id)
                     new_data[CONF_DEVICE_VERSION] = device_version
-                    new_data[CONF_POLL_TIMEOUT] = poll_timeout
                     new_data[CONF_UNIT_TIMEOUT] = unit_timeout
                     self.hass.config_entries.async_update_entry(config, data=new_data)
                     self.hass.config_entries.async_schedule_reload(config.entry_id)

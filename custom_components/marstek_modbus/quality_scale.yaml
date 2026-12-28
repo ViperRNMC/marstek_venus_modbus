@@ -47,9 +47,11 @@ rules:
   devices: done
   diagnostics: done
   discovery:
-    status: todo
-    comment: No discovery yet.
-  discovery-update-info: todo
+    status: exempt
+    comment: No discovery; entities are created from the configured device.
+  discovery-update-info:
+    status: exempt
+    comment: No update-info event; entity data comes from the coordinator.
   docs-data-update: todo
   docs-examples: todo
   docs-known-limitations: done
@@ -71,5 +73,7 @@ rules:
   stale-devices: todo
   # Platinum
   async-dependency: todo
-  inject-websession: todo
+  inject-websession:
+    status: exempt
+    comment: No WebSocket/JS injection; all entities are Home Assistant entities.
   strict-typing: todo

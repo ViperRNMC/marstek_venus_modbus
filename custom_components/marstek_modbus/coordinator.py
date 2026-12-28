@@ -20,12 +20,7 @@ from homeassistant.util import dt as dt_util
 from modbus_connection import ModbusError, ModbusTimeoutError
 from modbus_connection.model import UpdateReport
 
-from .const import (
-    CONF_POLL_TIMEOUT,
-    DEFAULT_POLL_TIMEOUT,
-    DEFAULT_SCAN_INTERVALS,
-    DOMAIN,
-)
+from .const import DEFAULT_SCAN_INTERVALS, DOMAIN
 from .venus import VenusDevice
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,7 +28,6 @@ _LOGGER = logging.getLogger(__name__)
 # How long after a write the written sub-system is read back.
 POST_WRITE_REFRESH_SECONDS = 3.5
 TIMEOUT_RECOVERY_COOLDOWN_SECONDS = 180.0
-PARTIAL_TIMEOUT_RECOVERY_THRESHOLD = 3
 # Consecutive ticks with timeout(s) before a hard reconnect is attempted.
 REQUIRED_CONSECUTIVE_TIMEOUTS = 2
 RECONNECT_PROBE_ATTEMPTS = 3
@@ -87,16 +81,18 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._last_polled: dict[str, float] = {}
         self._last_timeout_recovery: float | None = None
         self._consecutive_timeout_ticks: int = 0
+        self._consecutive_connection_ticks: int = 0
         self._refresh_cancels: dict[str, Callable[[], None]] = {}
+        self._refresh_generations: dict[str, int] = {}
         self._pending_rs485_write: tuple[int, object] | None = None
+        self._connection_lost_reported = False
+        # Serialise polls, writes and write-readbacks on the shared Modbus unit.
+        self._busy = asyncio.Lock()
         # When the battery last answered (for the last-successful-update sensor).
         self.last_success: datetime | None = None
         # Sub-systems whose last read failed.
         self.failed: set[str] = set()
         self.set_scan_intervals(scan_intervals(entry.options))
-        self.poll_timeout = entry.options.get(
-            CONF_POLL_TIMEOUT, entry.data.get(CONF_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT)
-        )
         entry.async_on_unload(self._cancel_refreshes)
 
     @property
@@ -114,7 +110,22 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         return f"{self.config_entry.entry_id}_{CONNECTION_LOST_ISSUE_KEY}"
 
     def _report_connection_lost(self, err: Exception) -> None:
-        """Log a warning and open the health-panel repair issue."""
+        """Log a warning and open the health-panel repair issue once.
+
+        The issue is created and the warning logged only on the transition into
+        lost state. Repeated ticks while it is still active stay debug-level so
+        a flaky link does not flood the log.
+        """
+        if self._connection_lost_reported:
+            _LOGGER.debug(
+                "Cannot reach the battery (%s at %s:%s): %s",
+                self.config_entry.title,
+                self.config_entry.data.get("host"),
+                self.config_entry.data.get("port"),
+                err,
+            )
+            return
+        self._connection_lost_reported = True
         _LOGGER.warning(
             "Cannot reach the battery (%s at %s:%s): %s",
             self.config_entry.title,
@@ -139,6 +150,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
 
     def _clear_connection_lost(self) -> None:
         """Remove the repair issue when the battery answers again."""
+        self._connection_lost_reported = False
         registry = ir.async_get(self.hass)
         if (
             registry.async_get_issue(DOMAIN, self._connection_lost_issue_id())
@@ -175,7 +187,80 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             f"Battery did not answer after reconnect: {self.config_entry.title}"
         )
 
+    async def _poll_names(self, names: tuple[str, ...]) -> UpdateReport:
+        """Poll sub-systems, moving a first timeout behind the rest.
+
+        ``Device.async_poll`` raises ``ModbusTimeoutError`` when the first read
+        times out before anything answered, even if the remaining sub-systems
+        would answer. Reordering puts a slow first sub-system behind the rest,
+        so it degrades instead of failing the whole tick. The reordered poll is
+        attempted whenever there is more than one sub-system; if it also fails,
+        the original timeout is preserved and the tick escalates. This costs one
+        extra poll on a truly dead link but avoids a false LINK_LOST after a
+        slow first component.
+        """
+        try:
+            return await self.device.async_poll(names)
+        except ModbusTimeoutError as err:
+            if len(names) < 2:
+                raise
+            if (
+                self._last_timeout_recovery is not None
+                and monotonic() - self._last_timeout_recovery
+                < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
+            ):
+                # Inside the recovery cooldown, do not spend an extra poll
+                # guessing whether the first component is slow; the tick will
+                # fail fast and the next tick is allowed to reorder.
+                raise
+            try:
+                report = await self.device.async_poll((*names[1:], names[0]))
+            except ModbusError:
+                raise
+            if names[0] in report.updated:
+                return report
+            report.failed[names[0]] = err
+            return report
+
     async def _async_update_data(self) -> None:
+        async with self._busy:
+            await self._async_update_data_impl()
+
+    async def _reconnect_and_poll(
+        self, names: tuple[str, ...], err: Exception
+    ) -> UpdateReport:
+        """Reconnect once, then retry the full poll with backoff bookkeeping."""
+        self._last_timeout_recovery = monotonic()
+        try:
+            await self._hard_reconnect()
+        except ModbusError as probe_err:
+            self._report_connection_lost(probe_err)
+            raise UpdateFailed(
+                f"Error talking to the battery after reconnect: {probe_err}"
+            ) from probe_err
+        try:
+            report = await self._poll_names(names)
+        except (ModbusError, TimeoutError) as retry_err:
+            self._report_connection_lost(retry_err)
+            raise UpdateFailed(
+                f"Error talking to the battery after reconnect: {retry_err}"
+            ) from retry_err
+        _LOGGER.debug(
+            "Modbus timeout/connection recovered after reconnect for %s: %s "
+            "(%d sub-systems updated, %d failed)",
+            self.config_entry.title,
+            err,
+            len(report.updated),
+            len(report.failed),
+        )
+        if report.updated:
+            # The link is back. Remaining per-sub-system failures are retried by
+            # the normal poll path; do not let them arm a hard reconnect on the
+            # next tick (that would skip the first-component reorder).
+            self._consecutive_timeout_ticks = 0
+        return report
+
+    async def _async_update_data_impl(self) -> None:
         now = monotonic()
         assert self.update_interval is not None
         # Half a tick of slack, so a tick that fires a little early still counts.
@@ -193,9 +278,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         if not names:
             return
         try:
-            report = await asyncio.wait_for(
-                self.device.async_poll(names), timeout=self.poll_timeout
-            )
+            report = await self._poll_names(names)
             timed_out = tuple(
                 name
                 for name, error in report.failed.items()
@@ -203,38 +286,28 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             )
             now = monotonic()
             if timed_out:
-                self._consecutive_timeout_ticks += 1
+                if report.updated:
+                    # A partial answer means at least one sub-system is alive;
+                    # do not let partial ticks arm a hard reconnect or skip the
+                    # first-component reorder on the next full poll.
+                    self._consecutive_timeout_ticks = 0
+                else:
+                    self._consecutive_timeout_ticks += 1
             else:
                 self._consecutive_timeout_ticks = 0
-            if (
-                len(timed_out) >= PARTIAL_TIMEOUT_RECOVERY_THRESHOLD
-                and self._consecutive_timeout_ticks >= REQUIRED_CONSECUTIVE_TIMEOUTS
-                and (
-                    self._last_timeout_recovery is None
-                    or now - self._last_timeout_recovery
-                    >= TIMEOUT_RECOVERY_COOLDOWN_SECONDS
-                )
-            ):
-                self._last_timeout_recovery = now
-                try:
-                    await self._hard_reconnect()
-                except ModbusError as probe_err:
-                    _LOGGER.debug(
-                        "Liveness probe after clustered Modbus timeouts failed: %s",
-                        probe_err,
-                    )
+            if timed_out:
                 try:
                     report = await self.device.async_poll(timed_out, report=report)
                 except ModbusError as retry_err:
                     _LOGGER.debug(
-                        "Retrying timed-out sub-systems after reconnect failed for %s: %s",
+                        "Retrying timed-out sub-systems failed for %s: %s",
                         self.config_entry.title,
                         retry_err,
                     )
                 else:
                     recovered = sum(name in report.updated for name in timed_out)
                     _LOGGER.debug(
-                        "Retried %d timed-out sub-systems after reconnect for %s "
+                        "Retried %d timed-out sub-systems for %s "
                         "(%d recovered, %d still failed)",
                         len(timed_out),
                         self.config_entry.title,
@@ -244,6 +317,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         except ModbusTimeoutError as err:
             now = monotonic()
             self._consecutive_timeout_ticks += 1
+            self._consecutive_connection_ticks = 0
             if (
                 self._last_timeout_recovery is not None
                 and now - self._last_timeout_recovery
@@ -253,34 +327,23 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
             if self._consecutive_timeout_ticks < REQUIRED_CONSECUTIVE_TIMEOUTS:
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
-            self._last_timeout_recovery = now
-            try:
-                await self._hard_reconnect()
-            except ModbusError as probe_err:
-                self._report_connection_lost(probe_err)
-                raise UpdateFailed(
-                    f"Error talking to the battery after reconnect: {probe_err}"
-                ) from probe_err
-            try:
-                report = await asyncio.wait_for(
-                    self.device.async_poll(names), timeout=self.poll_timeout
-                )
-            except (ModbusError, TimeoutError) as retry_err:
-                self._report_connection_lost(retry_err)
-                raise UpdateFailed(
-                    f"Error talking to the battery after reconnect: {retry_err}"
-                ) from retry_err
-            _LOGGER.debug(
-                "Modbus timeout recovered after reconnect for %s: %s "
-                "(%d sub-systems updated, %d failed)",
-                self.config_entry.title,
-                err,
-                len(report.updated),
-                len(report.failed),
-            )
+            report = await self._reconnect_and_poll(names, err)
+            now = monotonic()
         except ModbusError as err:
-            self._report_connection_lost(err)
-            raise UpdateFailed(f"Error talking to the battery: {err}") from err
+            self._consecutive_timeout_ticks = 0
+            self._consecutive_connection_ticks += 1
+            if (
+                self._last_timeout_recovery is not None
+                and now - self._last_timeout_recovery
+                < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
+            ):
+                self._report_connection_lost(err)
+                raise UpdateFailed(f"Error talking to the battery: {err}") from err
+            if self._consecutive_connection_ticks < 2:
+                self._report_connection_lost(err)
+                raise UpdateFailed(f"Error talking to the battery: {err}") from err
+            report = await self._reconnect_and_poll(names, err)
+            now = monotonic()
         if not report.failed:
             self._consecutive_timeout_ticks = 0
         if not report.updated:
@@ -293,6 +356,8 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             self._last_polled[group] = now
         self._record(report)
         self.last_success = dt_util.utcnow()
+        self._last_timeout_recovery = None
+        self._consecutive_connection_ticks = 0
         self._clear_connection_lost()
 
     def _record(self, report: UpdateReport) -> None:
@@ -303,58 +368,80 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
 
     async def async_write(self, component: str, field: str, value: Any) -> None:
         """Write a field, then read its sub-system back once the device settles."""
-        try:
-            await getattr(self.device, component).write(field, value)
-        except ModbusError as err:
-            raise HomeAssistantError(f"Error writing {field}: {err}") from err
-        if component in self.polled:
-            if component == "control" and field == "rs485_control_mode":
-                self._pending_rs485_write = (value, object())
-            self._schedule_component_refresh(component)
+        async with self._busy:
+            try:
+                await getattr(self.device, component).write(field, value)
+            except ModbusError as err:
+                raise HomeAssistantError(f"Error writing {field}: {err}") from err
+            if component in self.polled:
+                if component == "control" and field == "rs485_control_mode":
+                    self._pending_rs485_write = (value, object())
+                self._schedule_component_refresh(component)
 
     @callback
     def _schedule_component_refresh(self, component: str) -> None:
         if cancel := self._refresh_cancels.pop(component, None):
             cancel()
+        generation = self._refresh_generations.get(component, 0) + 1
+        self._refresh_generations[component] = generation
         self._refresh_cancels[component] = async_call_later(
             self.hass,
             POST_WRITE_REFRESH_SECONDS,
             HassJob(
-                partial(self._async_refresh_component, component),
+                partial(
+                    self._async_refresh_component, component, generation=generation
+                ),
                 cancel_on_shutdown=True,
             ),
         )
 
-    async def _async_refresh_component(self, component: str, _now: Any) -> None:
-        self._refresh_cancels.pop(component, None)
-        pending = self._pending_rs485_write if component == "control" else None
-        try:
-            report = await asyncio.wait_for(
-                self.device.async_poll((component,)),
-                timeout=self.poll_timeout,
-            )
-        except (ModbusError, TimeoutError) as err:
-            _LOGGER.debug("Reading %s back after a write failed: %s", component, err)
+    async def _async_refresh_component(
+        self, component: str, _now: Any, generation: int | None = None
+    ) -> None:
+        if (
+            generation is not None
+            and self._refresh_generations.get(component) != generation
+        ):
+            return
+        async with self._busy:
+            if (
+                generation is not None
+                and self._refresh_generations.get(component) != generation
+            ):
+                return
+            self._refresh_cancels.pop(component, None)
+            pending = self._pending_rs485_write if component == "control" else None
+            try:
+                report = await self.device.async_poll((component,))
+            except (ModbusError, TimeoutError) as err:
+                _LOGGER.debug(
+                    "Reading %s back after a write failed: %s", component, err
+                )
+                if pending is not None and self._pending_rs485_write is pending:
+                    self._pending_rs485_write = None
+                return
+            if (
+                generation is not None
+                and self._refresh_generations.get(component) != generation
+            ):
+                return
             if pending is not None and self._pending_rs485_write is pending:
                 self._pending_rs485_write = None
-            return
-        if pending is not None and self._pending_rs485_write is pending:
-            self._pending_rs485_write = None
-            actual = self.device.control.rs485_control_mode
-            if (
-                component in report.updated
-                and actual is not None
-                and actual != pending[0]
-            ):
-                _LOGGER.warning(
-                    "RS485 control mode readback for %s does not match the requested value "
-                    "(requested %s, read %s); the battery may not have applied the write",
-                    self.config_entry.title,
-                    pending[0],
-                    actual,
-                )
-        self._record(report)
-        self.async_update_listeners()
+                actual = self.device.control.rs485_control_mode
+                if (
+                    component in report.updated
+                    and actual is not None
+                    and actual != pending[0]
+                ):
+                    _LOGGER.warning(
+                        "RS485 control mode readback for %s does not match the requested value "
+                        "(requested %s, read %s); the battery may not have applied the write",
+                        self.config_entry.title,
+                        pending[0],
+                        actual,
+                    )
+            self._record(report)
+            self.async_update_listeners()
 
     @callback
     def _cancel_refreshes(self) -> None:

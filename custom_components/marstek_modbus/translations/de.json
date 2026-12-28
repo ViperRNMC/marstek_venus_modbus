@@ -8,7 +8,6 @@
           "host": "IP-Adresse",
           "port": "Port",
           "unit_id": "Unit-ID",
-          "poll_timeout": "Abfrage-Timeout (s)",
           "unit_timeout": "Unit-Anfrage-Timeout (s)",
           "device_version": "Geräteversion"
         }
@@ -20,7 +19,6 @@
           "host": "IP-Adresse",
           "port": "Port",
           "unit_id": "Unit-ID",
-          "poll_timeout": "Abfrage-Timeout (s)",
           "unit_timeout": "Unit-Anfrage-Timeout (s)",
           "device_version": "Geräteversion"
         }
@@ -85,7 +83,6 @@
           "host": "IP-Adresse",
           "port": "Port",
           "unit_id": "Unit-ID",
-          "poll_timeout": "Abfrage-Timeout (s)",
           "unit_timeout": "Unit-Anfrage-Timeout (s)",
           "device_version": "Geräteversion"
         }
