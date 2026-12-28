@@ -708,6 +708,37 @@ async def test_reauth_updates_device_version(
     assert setup_integration.data["device_version"] == "A"
 
 
+async def test_reauth_schedules_reload(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reauth updates the entry and schedules a reload instead of leaving it stale."""
+    scheduled: list[str] = []
+    original = hass.config_entries.async_schedule_reload
+
+    def spy(entry_id: str):
+        scheduled.append(entry_id)
+        return original(entry_id)
+
+    monkeypatch.setattr(hass.config_entries, "async_schedule_reload", spy)
+
+    result = await hass.config_entries.flow.async_init(
+        handler=DOMAIN,
+        context={"source": "reauth", "entry_id": setup_integration.entry_id},
+    )
+    assert result["step_id"] == "reauth"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"device_version": "A"}
+    )
+
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert setup_integration.data["device_version"] == "A"
+    assert setup_integration.entry_id in scheduled
+
+
 async def test_default_unit_timeout_is_45(
     hass: HomeAssistant,
     setup_integration: MockConfigEntry,

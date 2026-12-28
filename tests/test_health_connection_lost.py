@@ -383,6 +383,58 @@ async def test_half_open_poll_timeout_opens_issue_and_reconnects(
     )
 
 
+async def test_empty_poll_report_raises_clear_update_failed(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty report is a clear UpdateFailed, not an IndexError on errors[0]."""
+    from modbus_connection.model import UpdateReport
+
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+
+    async def empty_poll(names, report=None):
+        return UpdateReport()
+
+    monkeypatch.setattr(coordinator.device, "async_poll", empty_poll)
+
+    with pytest.raises(UpdateFailed, match="Empty poll report"):
+        await coordinator._async_update_data()
+
+
+async def test_reconnect_probe_budget_bounds_worst_case(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The probe budget is separate from the per-request timeout and stays bounded."""
+    from time import monotonic
+    from unittest.mock import AsyncMock
+
+    from modbus_connection import ModbusTimeoutError
+
+    import custom_components.marstek_modbus.coordinator as coordinator_module
+
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = REQUIRED_CONSECUTIVE_TIMEOUTS
+
+    async def always_times_out(names, report=None):
+        raise ModbusTimeoutError("timed out")
+
+    async def slow_probe(*args, **kwargs):
+        await asyncio.sleep(2.0)
+
+    monkeypatch.setattr(coordinator.device, "async_poll", always_times_out)
+    monkeypatch.setattr(coordinator.device.battery, "async_update", slow_probe)
+    monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", AsyncMock())
+    monkeypatch.setattr(coordinator_module, "RECONNECT_PROBE_BUDGET_SECONDS", 0.5)
+
+    start = monotonic()
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+    assert monotonic() - start < 2.0
+
+
 async def test_reconnect_probe_succeeds_after_failures_and_recovers(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
