@@ -7,6 +7,15 @@
 
 This is a custom HACS-compatible integration for Marstek Venus battery systems, using **Modbus TCP** via an RS485-to-WiFi gateway or direct Ethernet where supported (e.g. Venus E3). No YAML required. The integration provides sensors, switches and number controls to monitor and manage the battery directly from Home Assistant.
 
+## 2026.12.5.b1 — beta
+
+- Fase 1: no outer whole-poll `wait_for`; per-request `unit_timeout` only; first-component reordering; two-tick/180 s reconnect policy; one lock for polls/writes/readbacks; generation-guarded write readbacks; transition-only repair issue/logs; fixed reauth flow.
+- Fase 2: diagnostic `Health status` sensor (`ok` / `degraded` / `link_lost`), the existing Modbus Connection binary sensor, and documentation for data update, use cases, examples and troubleshooting.
+- Fase 3: documentation for data update/use cases/troubleshooting/examples and completed quality-scale rules for docs and async dependency; stale-device/discovery rules are exempted (no dynamic devices). Full Platinum still needs entity category/device-class, icon translations, coverage and strict typing.
+- Migration: `poll_timeout` is gone; use `unit_timeout` (default 45 s). Old `poll_timeout` values remain inert in entry data but are ignored; entries without `unit_timeout` use the default.
+- Fixed: reauth reloads the entry after updating the device model; reconnect liveness probes have a 10 s total budget, separate from the per-request Modbus timeout; an empty poll report raises a clear `UpdateFailed` instead of an `IndexError`; a first-component timeout now polls only the remaining sub-systems with a 15 s budget, and a failed reorder reconnects immediately instead of doubling the tick.
+- Not included in this beta: full Platinum quality scale, hardware/runtime certification, and root-cause fixes for #344/#345/#330/#338 without new logs/diagnostics.
+
 
 ### 🧩 Requirements
 
@@ -105,6 +114,67 @@ Each individual Modbus request is bounded by `unit_timeout` (default 45 seconds)
 - The diagnostic binary sensor **Modbus Connection** is off when the last poll did not succeed, so it can be used directly in automations.
 - A repair issue is opened when the connection is lost and cleared after a successful poll. Repeated failed ticks stay at debug level; the warning and issue are emitted on the transition only.
 - Logs distinguish a first-component timeout (reordered behind the rest, no disconnect) from a confirmed total loss or connection error (reconnect after the required consecutive ticks and 180 s cooldown). See the troubleshooting section for what to include in a bug report.
+
+### Data update
+
+- Fast groups (power, voltage, current, SOC, state) are polled every 10 seconds by default; slow groups (totals, diagnostics, firmware, device information) every 60 seconds. Both intervals are configurable.
+- A poll returns a partial report when a sub-system times out: the healthy sub-systems update, the failed one becomes unavailable, and the health sensor shows `degraded`. Only a poll where nothing answers becomes `link_lost` and raises `UpdateFailed`.
+- `last_successful_update` keeps the last successful full/partial poll time; it is not reset by a temporary failure. It is a diagnostic timestamp, not a health guarantee.
+- A reload or restart does not clear the last-known values; restored/total sensors keep their last value while the battery is unreachable.
+- Writes are acknowledged by the device, then the written sub-system is read back after 3.5 seconds. A readback mismatch logs a warning but does not revert the write.
+
+### Use cases
+
+- **Monitoring:** dashboards with SOC, power, voltage/current, temperatures, inverter state and the health status; the binary Modbus Connection sensor is useful for presence/link automations.
+- **Energy/statistics:** HA long-term statistics and the energy dashboard can use the power/energy sensors; totals are restored across restarts where applicable.
+- **Automations:** react to `health_status` (`degraded`/`link_lost`), the connection binary sensor, or alerts from the repair issue; use the diagnostic entities to avoid extra polling.
+- **Export:** Home Assistant dashboards/statistics and the integration's diagnostic data (with serial/MAC scrubbing) are the supported export paths; there is no separate cloud export.
+
+### Examples
+
+```yaml
+# Dashboard: show battery state and link/health diagnostics
+type: vertical-stack
+cards:
+  - type: entities
+    entities:
+      - sensor.marstek_battery_soc
+      - sensor.marstek_battery_power
+      - binary_sensor.marstek_modbus_connection
+      - sensor.marstek_battery_health_status
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: sensor.marstek_health_status
+        state: "degraded"
+    card:
+      type: markdown
+      content: "One or more sub-systems are degraded; the rest of the integration is still updating."
+```
+
+```yaml
+# Automation: notify on a real link loss, not on a transient degraded tick
+alias: Marstek link lost
+trigger:
+  - platform: state
+    entity_id: sensor.marstek_battery_health_status
+    from: "ok"
+    to: "link_lost"
+action:
+  - service: notify.notify
+    data:
+      message: "Marstek battery link lost"
+```
+
+The examples use the `marstek_battery` prefix for readability; replace it with the prefix of your device/entry title. `sensor.marstek_battery_health_status` follows the same prefix as the battery entities. The health sensor is diagnostic, so show it in your dashboard via the entity's visibility/settings if it is not already visible.
+
+### Troubleshooting
+
+1. Check **Health status** and **Modbus Connection** first. `ok` with stale values usually means the poll/interval is too slow for the entity; `degraded` means one sub-system is failing; `link_lost` means the last poll failed.
+2. Open the integration logs (Settings → System → Logs, or the integration's logs). Include the timestamp, health state, and the first/last error lines. For a bug report, attach **Diagnostics** after scrubbing serial/MAC data; the diagnostics intentionally omit personal registers.
+3. Timeouts: raise `unit_timeout` for slow WiFi bridges (e.g. Elfin EW11), not a new whole-poll timeout. A first-component timeout is followed by a poll of the remaining sub-systems (the first is marked failed), not a second full poll; a failed reorder reconnects immediately. Repeated confirmed loss reconnects after two ticks and a 180 s cooldown.
+4. RS485 control mode: an acknowledged write that the battery ignores logs a readback warning. Check the switch state and the device firmware; a write followed by another control write can supersede the readback.
+5. Known issues #344/#345/#330/#338 need logs/diagnostics from the affected setup before a root cause can be confirmed. This README does not claim hardware/runtime coverage for those cases.
 
 
 ## ✅ Tested Devices for Modbus TCP
