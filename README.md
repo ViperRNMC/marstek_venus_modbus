@@ -8,6 +8,20 @@
 This is a custom HACS-compatible integration for Marstek Venus battery systems, using **Modbus TCP** via an RS485-to-WiFi gateway or direct Ethernet where supported (e.g. Venus E3). No YAML required. The integration provides sensors, switches and number controls to monitor and manage the battery directly from Home Assistant.
 
 
+## Branch status: Fase 3 review record
+
+This branch contains Fase 1-3 code/docs and the quality-closure commits. It is a review record, not an independently releasable beta: its manifest intentionally remains 2026.12.2; the 2026.12.5.b1 manifest/release notes are in `release/12.5.b1` (PR #349).
+
+## 2026.12.5.b1 — beta (integrated reference)
+
+- Fase 1: no outer whole-poll `wait_for`; per-request `unit_timeout` only; first-component reordering; two-tick/180 s reconnect policy; one lock for polls/writes/readbacks; generation-guarded write readbacks; transition-only repair issue/logs; fixed reauth flow.
+- Fase 2: diagnostic `Health status` sensor (`ok` / `degraded` / `link_lost`), the existing Modbus Connection binary sensor, and documentation for data update, use cases, examples and troubleshooting.
+- Fase 3: documentation for data update/use cases/troubleshooting/examples and completed quality-scale rules for docs and async dependency; stale-device/discovery rules are exempted (no dynamic devices). Full Platinum still needs entity category/device-class, icon translations, coverage and strict typing.
+- Migration: `poll_timeout` is gone; use `unit_timeout` (default 45 s). Old `poll_timeout` values remain inert in entry data but are ignored; entries without `unit_timeout` use the default.
+- Fixed: reauth reloads the entry after updating the device model; reconnect liveness probes have a 10 s total budget, separate from the per-request Modbus timeout; an empty poll report raises a clear `UpdateFailed` instead of an `IndexError`; a first-component timeout polls only the remaining sub-systems, does not re-poll the first, and a failed reorder reconnects immediately instead of doubling the tick; a dismissed connection-lost issue re-opens on the next loss.
+- Not included in this beta: full Platinum quality scale, hardware/runtime certification, and root-cause fixes for #344/#345/#330/#338 without new logs/diagnostics.
+
+
 ### 🧩 Requirements
 
 - A configured **Modbus RTU to Modbus TCP bridge** connected to the battery's RS485 port
@@ -118,7 +132,7 @@ Each individual Modbus request is bounded by `unit_timeout` (default 45 seconds)
 
 - **Monitoring:** dashboards with SOC, power, voltage/current, temperatures, inverter state and the health status; the binary Modbus Connection sensor is useful for presence/link automations.
 - **Energy/statistics:** HA long-term statistics and the energy dashboard can use the power/energy sensors; totals are restored across restarts where applicable.
-- **Automations:** react to `health_status` (`DEGRADED`/`LINK_LOST`), the connection binary sensor, or alerts from the repair issue; use the diagnostic entities to avoid extra polling.
+- **Automations:** react to `health_status` (`degraded`/`link_lost`), the connection binary sensor, or alerts from the repair issue; use the diagnostic entities to avoid extra polling.
 - **Export:** Home Assistant dashboards/statistics and the integration's diagnostic data (with serial/MAC scrubbing) are the supported export paths; there is no separate cloud export.
 
 ### Examples
@@ -132,11 +146,11 @@ cards:
       - sensor.marstek_battery_soc
       - sensor.marstek_battery_power
       - binary_sensor.marstek_modbus_connection
-      - sensor.marstek_health_status
+      - sensor.marstek_battery_health_status
   - type: conditional
     conditions:
       - condition: state
-        entity: sensor.marstek_health_status
+        entity: sensor.marstek_battery_health_status
         state: "degraded"
     card:
       type: markdown
@@ -148,7 +162,7 @@ cards:
 alias: Marstek link lost
 trigger:
   - platform: state
-    entity_id: sensor.marstek_health_status
+    entity_id: sensor.marstek_battery_health_status
     from: "ok"
     to: "link_lost"
 action:
@@ -157,11 +171,15 @@ action:
       message: "Marstek battery link lost"
 ```
 
+The examples use the `marstek_battery` prefix for battery/health entities; the connection binary sensor uses `binary_sensor.marstek_modbus_connection`. Replace the battery prefix with the prefix of your device/entry title.
+
+**Polling worst case:** per-request `unit_timeout` can stack for N timed-out sub-systems. The integration intentionally does not cancel a whole poll, because that would discard the partial report; with N components at 45 s a tick can therefore take roughly N×45 s and hold `_busy`, blocking writes/readbacks. Keep `unit_timeout` modest and treat a hung link as a recovery issue; there is no global poll timeout by design.
+
 ### Troubleshooting
 
 1. Check **Health status** and **Modbus Connection** first. `ok` with stale values usually means the poll/interval is too slow for the entity; `degraded` means one sub-system is failing; `link_lost` means the last poll failed.
 2. Open the integration logs (Settings → System → Logs, or the integration's logs). Include the timestamp, health state, and the first/last error lines. For a bug report, attach **Diagnostics** after scrubbing serial/MAC data; the diagnostics intentionally omit personal registers.
-3. Timeouts: raise `unit_timeout` for slow WiFi bridges (e.g. Elfin EW11), not a new whole-poll timeout. A first-component timeout is retried with that component last and should not reconnect; repeated confirmed loss reconnects after two ticks and a 180 s cooldown.
+3. Timeouts: raise `unit_timeout` for slow WiFi bridges (e.g. Elfin EW11), not a new whole-poll timeout. A first-component timeout polls only the remaining sub-systems, does not re-poll the first, and a failed reorder reconnects immediately; repeated confirmed loss reconnects after two ticks and a 180 s cooldown.
 4. RS485 control mode: an acknowledged write that the battery ignores logs a readback warning. Check the switch state and the device firmware; a write followed by another control write can supersede the readback.
 5. Known issues #344/#345/#330/#338 need logs/diagnostics from the affected setup before a root cause can be confirmed. This README does not claim hardware/runtime coverage for those cases.
 

@@ -9,7 +9,12 @@
           "port": "Poort",
           "unit_id": "Unit-ID",
           "unit_timeout": "Unit Verzoek Timeout (s)",
-          "device_version": "Apparaatversie"
+          "device_version": "Apparaatversie",
+          "device_version|E v1/v2": "Venus E v1/v2",
+          "device_version|E v3": "Venus E v3",
+          "device_version|E Max": "Venus E Max",
+          "device_version|D": "Venus D",
+          "device_version|A": "Venus A"
         }
       },
       "reconfigure": {
@@ -20,6 +25,13 @@
           "port": "Poort",
           "unit_id": "Unit-ID",
           "unit_timeout": "Unit Verzoek Timeout (s)",
+          "device_version": "Apparaatversie"
+        }
+      },
+      "reauth": {
+        "title": "Opnieuw verifiëren Marstek Venus Modbus",
+        "description": "Apparaatmodel/-versie voor dit entree bijwerken",
+        "data": {
           "device_version": "Apparaatversie"
         }
       }
