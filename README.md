@@ -109,7 +109,7 @@ Each individual Modbus request is bounded by `unit_timeout` (default 45 seconds)
 ### Data update
 
 - Fast groups (power, voltage, current, SOC, state) are polled every 10 seconds by default; slow groups (totals, diagnostics, firmware, device information) every 60 seconds. Both intervals are configurable.
-- A poll returns a partial report when a sub-system times out: the healthy sub-systems update, the failed one becomes unavailable, and the health sensor shows `DEGRADED`. Only a poll where nothing answers becomes `LINK_LOST` and raises `UpdateFailed`.
+- A poll returns a partial report when a sub-system times out: the healthy sub-systems update, the failed one becomes unavailable, and the health sensor shows `degraded`. Only a poll where nothing answers becomes `link_lost` and raises `UpdateFailed`.
 - `last_successful_update` keeps the last successful full/partial poll time; it is not reset by a temporary failure. It is a diagnostic timestamp, not a health guarantee.
 - A reload or restart does not clear the last-known values; restored/total sensors keep their last value while the battery is unreachable.
 - Writes are acknowledged by the device, then the written sub-system is read back after 3.5 seconds. A readback mismatch logs a warning but does not revert the write.
@@ -137,7 +137,7 @@ cards:
     conditions:
       - condition: state
         entity: sensor.marstek_health_status
-        state: "DEGRADED"
+        state: "degraded"
     card:
       type: markdown
       content: "One or more sub-systems are degraded; the rest of the integration is still updating."
@@ -149,8 +149,8 @@ alias: Marstek link lost
 trigger:
   - platform: state
     entity_id: sensor.marstek_health_status
-    from: "OK"
-    to: "LINK_LOST"
+    from: "ok"
+    to: "link_lost"
 action:
   - service: notify.notify
     data:
@@ -159,7 +159,7 @@ action:
 
 ### Troubleshooting
 
-1. Check **Health status** and **Modbus Connection** first. `OK` with stale values usually means the poll/interval is too slow for the entity; `DEGRADED` means one sub-system is failing; `LINK_LOST` means the last poll failed.
+1. Check **Health status** and **Modbus Connection** first. `ok` with stale values usually means the poll/interval is too slow for the entity; `degraded` means one sub-system is failing; `link_lost` means the last poll failed.
 2. Open the integration logs (Settings → System → Logs, or the integration's logs). Include the timestamp, health state, and the first/last error lines. For a bug report, attach **Diagnostics** after scrubbing serial/MAC data; the diagnostics intentionally omit personal registers.
 3. Timeouts: raise `unit_timeout` for slow WiFi bridges (e.g. Elfin EW11), not a new whole-poll timeout. A first-component timeout is retried with that component last and should not reconnect; repeated confirmed loss reconnects after two ticks and a 180 s cooldown.
 4. RS485 control mode: an acknowledged write that the battery ignores logs a readback warning. Check the switch state and the device firmware; a write followed by another control write can supersede the readback.
