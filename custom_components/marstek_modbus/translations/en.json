@@ -8,9 +8,13 @@
           "host": "IP Address",
           "port": "Port",
           "unit_id": "Unit ID",
-          "poll_timeout": "Poll Timeout (s)",
           "unit_timeout": "Unit Request Timeout (s)",
-          "device_version": "Device Version"
+          "device_version": "Device Version",
+          "device_version|E v1/v2": "Venus E v1/v2",
+          "device_version|E v3": "Venus E v3",
+          "device_version|E Max": "Venus E Max",
+          "device_version|D": "Venus D",
+          "device_version|A": "Venus A"
         }
       },
       "reconfigure": {
@@ -20,8 +24,14 @@
           "host": "IP Address",
           "port": "Port",
           "unit_id": "Unit ID",
-          "poll_timeout": "Poll Timeout (s)",
           "unit_timeout": "Unit Request Timeout (s)",
+          "device_version": "Device Version"
+        }
+      },
+      "reauth": {
+        "title": "Reauthenticate Marstek Venus Modbus",
+        "description": "Update the device model/version for this entry",
+        "data": {
           "device_version": "Device Version"
         }
       }
@@ -85,7 +95,6 @@
           "host": "IP Address",
           "port": "Port",
           "unit_id": "Unit ID",
-          "poll_timeout": "Poll Timeout (s)",
           "unit_timeout": "Unit Request Timeout (s)",
           "device_version": "Device Version"
         }
@@ -583,6 +592,14 @@
       },
       "last_successful_update": {
         "name": "Last successful update"
+      },
+      "health_status": {
+        "name": "Health status",
+        "state": {
+          "ok": "OK",
+          "degraded": "Degraded",
+          "link_lost": "Link lost"
+        }
       }
     },
     "binary_sensor": {

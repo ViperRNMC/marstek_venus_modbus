@@ -8,9 +8,13 @@
           "host": "IP-adres",
           "port": "Poort",
           "unit_id": "Unit-ID",
-          "poll_timeout": "Poll Timeout (s)",
           "unit_timeout": "Unit Verzoek Timeout (s)",
-          "device_version": "Apparaatversie"
+          "device_version": "Apparaatversie",
+          "device_version|E v1/v2": "Venus E v1/v2",
+          "device_version|E v3": "Venus E v3",
+          "device_version|E Max": "Venus E Max",
+          "device_version|D": "Venus D",
+          "device_version|A": "Venus A"
         }
       },
       "reconfigure": {
@@ -20,8 +24,14 @@
           "host": "IP-adres",
           "port": "Poort",
           "unit_id": "Unit-ID",
-          "poll_timeout": "Poll Timeout (s)",
           "unit_timeout": "Unit Verzoek Timeout (s)",
+          "device_version": "Apparaatversie"
+        }
+      },
+      "reauth": {
+        "title": "Opnieuw verifiëren Marstek Venus Modbus",
+        "description": "Apparaatmodel/-versie voor dit entree bijwerken",
+        "data": {
           "device_version": "Apparaatversie"
         }
       }
@@ -89,7 +99,6 @@
           "host": "IP-adres",
           "port": "Poort",
           "unit_id": "Unit-ID",
-          "poll_timeout": "Poll Timeout (s)",
           "unit_timeout": "Unit Verzoek Timeout (s)",
           "device_version": "Apparaatversie"
         }
@@ -587,6 +596,14 @@
       },
       "last_successful_update": {
         "name": "Laatste succesvolle update"
+      },
+      "health_status": {
+        "name": "Gezondheidsstatus",
+        "state": {
+          "ok": "OK",
+          "degraded": "Gedegradeerd",
+          "link_lost": "Verbindingsverlies"
+        }
       }
     },
     "binary_sensor": {

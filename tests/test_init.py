@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import socket
 import threading
 from datetime import timedelta
@@ -12,6 +13,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from modbus_connection import (
@@ -29,7 +31,6 @@ from pytest_homeassistant_custom_component.common import (
 from custom_components.marstek_modbus import config_flow as config_flow_module
 from custom_components.marstek_modbus.config_flow import async_resolve_host
 from custom_components.marstek_modbus.const import (
-    DEFAULT_POLL_TIMEOUT,
     DEFAULT_UNIT_TIMEOUT,
     DOMAIN,
 )
@@ -198,6 +199,7 @@ async def test_rs485_write_warns_when_readback_differs(
     other_control_write: bool,
 ) -> None:
     """An acknowledged write can still be ignored by the battery."""
+    caplog.set_level(logging.WARNING)
     er.async_get(hass).async_get_or_create(
         "switch",
         DOMAIN,
@@ -239,6 +241,7 @@ async def test_rs485_write_does_not_warn_without_a_mismatch(
     scenario: str,
 ) -> None:
     """Only a successful readback of a different value signals a mismatch."""
+    caplog.set_level(logging.DEBUG)
     er.async_get(hass).async_get_or_create(
         "switch",
         DOMAIN,
@@ -348,12 +351,12 @@ async def test_later_component_timeout_preserves_successful_reads(
     assert state(hass, setup_integration, "sensor", "battery_power") == "-200"
 
 
-async def test_timeout_cluster_reconnects_and_retries_failed_components(
+async def test_timeout_cluster_retries_failed_components_once(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A cluster of timeouts refreshes only the failed components once."""
+    """A cluster of timeouts retries the failed components once without reconnecting."""
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
     coordinator._consecutive_timeout_ticks = 1
@@ -387,7 +390,7 @@ async def test_timeout_cluster_reconnects_and_retries_failed_components(
 
     await coordinator._async_update_data()
 
-    disconnect.assert_awaited_once()
+    disconnect.assert_not_awaited()
     assert async_poll.await_count == 2
     assert async_poll.await_args_list[1].args[0] == (
         "identity",
@@ -432,7 +435,7 @@ async def test_cluster_retry_connection_error_preserves_partial_report(
 
     await coordinator._async_update_data()
 
-    disconnect.assert_awaited_once()
+    disconnect.assert_not_awaited()
     assert poll.await_count == 2
     assert coordinator.failed == {"identity", "versions", "control"}
 
@@ -466,7 +469,7 @@ async def test_timeout_cluster_recovery_respects_cooldown(
 
     await coordinator._async_update_data()
 
-    poll.assert_awaited_once()
+    assert poll.await_count == 2
     disconnect.assert_not_awaited()
 
 
@@ -489,53 +492,83 @@ async def test_totals_hold_while_the_battery_is_away(
     assert state(hass, entry, "binary_sensor", "modbus_connection") == "off"
 
 
-async def test_first_read_timeout_recycles_and_retries_once(
+async def test_first_read_timeout_polls_rest_once(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A timeout before any response gets one fresh-connection retry."""
+    """A timeout before any response moves the first sub-system behind the rest.
+
+    The follow-up poll covers only the remaining sub-systems; the first one is
+    recorded as failed rather than re-polled, so the tick does not double its
+    worst-case latency.
+    """
+    from unittest.mock import call
+
+    from modbus_connection import ModbusTimeoutError
+    from modbus_connection.model import UpdateReport
+
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
     coordinator._consecutive_timeout_ticks = 1
     disconnect = AsyncMock()
-    poll = AsyncMock(
-        side_effect=[
-            ModbusTimeoutError("response timeout"),
-            UpdateReport(updated={"battery"}),
-        ]
-    )
+
+    async def fake_poll(names, report=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ModbusTimeoutError("response timeout")
+        return UpdateReport(
+            updated=set(names),
+            failed={"battery": ModbusTimeoutError("response timeout")},
+        )
+
+    calls = 0
+    poll = AsyncMock(side_effect=fake_poll)
     monkeypatch.setattr(unit, "disconnect", disconnect)
     monkeypatch.setattr(coordinator.device, "async_poll", poll)
 
     await coordinator._async_update_data()
 
-    disconnect.assert_awaited_once()
+    disconnect.assert_not_awaited()
     assert poll.await_count == 2
-    assert coordinator.failed == set()
-    assert "Modbus timeout recovered after reconnect" in caplog.text
-    assert "response timeout" in caplog.text
+    assert poll.await_args_list[0] == call(list(coordinator.polled))
+    assert poll.await_args_list[1] == call(list(coordinator.polled[1:]))
+    assert coordinator.failed == {"battery"}
 
 
-async def test_first_timeout_does_not_disconnect(
+async def test_first_timeout_with_rest_healthy_does_not_disconnect(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A single transient timeout must not drop the connection."""
+    """A first-component timeout with a healthy rest must not drop the link."""
+    from modbus_connection import ModbusTimeoutError
+    from modbus_connection.model import UpdateReport
+
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
     disconnect = AsyncMock()
-    poll = AsyncMock(side_effect=ModbusTimeoutError("response timeout"))
-    monkeypatch.setattr(unit, "disconnect", disconnect)
-    monkeypatch.setattr(coordinator.device, "async_poll", poll)
+    calls = 0
 
-    with pytest.raises(UpdateFailed, match="Error talking to the battery"):
-        await coordinator._async_update_data()
+    async def fake_poll(names, report=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ModbusTimeoutError("response timeout")
+        return UpdateReport(
+            updated=set(names),
+            failed={"battery": ModbusTimeoutError("response timeout")},
+        )
+
+    monkeypatch.setattr(unit, "disconnect", disconnect)
+    monkeypatch.setattr(coordinator.device, "async_poll", fake_poll)
+
+    await coordinator._async_update_data()
 
     disconnect.assert_not_awaited()
-    poll.assert_awaited_once()
+    assert calls >= 2
+    assert coordinator.failed == {"battery"}
 
 
 async def test_timeout_recovery_is_bounded_and_cooled_down(
@@ -553,6 +586,7 @@ async def test_timeout_recovery_is_bounded_and_cooled_down(
             ModbusTimeoutError("first timeout"),
             ModbusTimeoutError("retry timeout"),
             ModbusTimeoutError("cooldown timeout"),
+            ModbusTimeoutError("cooldown timeout"),
         ]
     )
     monkeypatch.setattr(unit, "disconnect", disconnect)
@@ -564,7 +598,9 @@ async def test_timeout_recovery_is_bounded_and_cooled_down(
         await coordinator._async_update_data()
 
     disconnect.assert_awaited_once()
-    assert poll.await_count == 3
+    # First tick: full, rest, then the post-reconnect full poll. Second tick:
+    # the full poll is inside the recovery cooldown and does not reorder/rest.
+    assert poll.await_count == 4
 
 
 async def test_total_ignores_a_drop(
@@ -687,13 +723,64 @@ async def test_connection_options_correct_device_model(
     assert setup_integration.data["device_version"] == "E v3"
 
 
-async def test_timeouts_default_to_30_and_45(
+async def test_reauth_updates_device_version(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+) -> None:
+    """Reauth updates the model and aborts instead of creating a new entry."""
+    result = await hass.config_entries.flow.async_init(
+        handler=DOMAIN,
+        context={"source": "reauth", "entry_id": setup_integration.entry_id},
+    )
+    assert result["step_id"] == "reauth"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"device_version": "A"}
+    )
+
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert setup_integration.data["device_version"] == "A"
+
+
+async def test_reauth_schedules_reload(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reauth updates the entry and schedules a reload instead of leaving it stale."""
+    scheduled: list[str] = []
+    original = hass.config_entries.async_schedule_reload
+
+    def spy(entry_id: str):
+        scheduled.append(entry_id)
+        return original(entry_id)
+
+    monkeypatch.setattr(hass.config_entries, "async_schedule_reload", spy)
+
+    result = await hass.config_entries.flow.async_init(
+        handler=DOMAIN,
+        context={"source": "reauth", "entry_id": setup_integration.entry_id},
+    )
+    assert result["step_id"] == "reauth"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"device_version": "A"}
+    )
+
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert setup_integration.data["device_version"] == "A"
+    assert setup_integration.entry_id in scheduled
+
+
+async def test_default_unit_timeout_is_45(
     hass: HomeAssistant,
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An entry without timeout options polls at 30s with a 45s unit timeout."""
+    """An entry without timeout options uses the default 45s unit timeout."""
     requested: list[float] = []
     original = unit.require_timeout
 
@@ -707,7 +794,7 @@ async def test_timeouts_default_to_30_and_45(
     await hass.async_block_till_done()
 
     assert requested == [DEFAULT_UNIT_TIMEOUT]
-    assert setup_integration.runtime_data.poll_timeout == DEFAULT_POLL_TIMEOUT
+    assert not hasattr(setup_integration.runtime_data, "poll_timeout")
 
 
 async def test_options_connection_updates_timeouts_and_reloads(
@@ -748,17 +835,16 @@ async def test_options_connection_updates_timeouts_and_reloads(
             "host": "192.168.1.50",
             "port": 502,
             "unit_id": 1,
-            "poll_timeout": 45,
             "unit_timeout": 90,
             "device_version": "E v3",
         },
     )
     await hass.async_block_till_done()
 
-    assert setup_integration.data["poll_timeout"] == 45
     assert setup_integration.data["unit_timeout"] == 90
+    assert "poll_timeout" not in setup_integration.data
     assert 90 in requested
-    assert setup_integration.runtime_data.poll_timeout == 45
+    assert not hasattr(setup_integration.runtime_data, "poll_timeout")
 
 
 async def test_unload(hass: HomeAssistant, setup_integration: MockConfigEntry) -> None:
@@ -801,7 +887,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "E v1/v2",
             {
-                "sensor": 45,
+                "sensor": 46,
                 "binary_sensor": 4,
                 "select": 9,
                 "switch": 8,
@@ -812,7 +898,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "E v3",
             {
-                "sensor": 61,
+                "sensor": 62,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
@@ -823,7 +909,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "D",
             {
-                "sensor": 128,
+                "sensor": 129,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,
@@ -834,7 +920,7 @@ async def test_diagnostics_leave_out_the_mac_address(
         (
             "A",
             {
-                "sensor": 140,
+                "sensor": 141,
                 "binary_sensor": 3,
                 "select": 8,
                 "switch": 8,

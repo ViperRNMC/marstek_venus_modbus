@@ -10,10 +10,8 @@ MODEL = "Venus"
 # Default network configuration for Modbus connection
 DEFAULT_PORT = 502
 DEFAULT_UNIT_ID = 1  # Default Modbus Unit ID (unit ID)
-DEFAULT_POLL_TIMEOUT = 30.0
 DEFAULT_UNIT_TIMEOUT = 45.0
 
-CONF_POLL_TIMEOUT = "poll_timeout"
 CONF_UNIT_TIMEOUT = "unit_timeout"
 
 # General scan intervals (in seconds)
