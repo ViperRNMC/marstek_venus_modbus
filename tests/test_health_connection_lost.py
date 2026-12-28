@@ -126,7 +126,8 @@ async def test_first_component_timeout_degrades(
     await coordinator._async_update_data()
 
     assert calls[0][0] == "battery"
-    assert calls[1][-1] == "battery"
+    assert calls[1] == coordinator.polled[1:]
+    assert "battery" not in calls[1]
     assert coordinator.failed == {"battery"}
     assert coordinator.last_success is not None
     disconnect.assert_not_awaited()
@@ -240,7 +241,7 @@ async def test_reconnect_completion_stamps_last_polled(
 
     assert len(calls) == 3
     assert calls[0] == coordinator.polled
-    assert calls[1] == (*coordinator.polled[1:], coordinator.polled[0])
+    assert calls[1] == coordinator.polled[1:]
     assert coordinator._last_polled["high"] >= after_reconnect[0]
 
 
@@ -435,6 +436,77 @@ async def test_reconnect_probe_budget_bounds_worst_case(
     assert monotonic() - start < 2.0
 
 
+async def test_reorder_total_timeout_reconnects_immediately(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed reorder means total loss: reconnect on the first tick, not the second."""
+    from unittest.mock import AsyncMock
+
+    from modbus_connection import ModbusTimeoutError
+    from modbus_connection.model import UpdateReport
+
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    calls: list[tuple[str, ...]] = []
+
+    async def fake_poll(names, report=None):
+        calls.append(tuple(names))
+        if len(calls) == 1:
+            raise ModbusTimeoutError("first timed out")
+        if len(calls) == 2:
+            raise ModbusTimeoutError("rest timed out")
+        return UpdateReport(updated=set(names))
+
+    monkeypatch.setattr(coordinator.device, "async_poll", fake_poll)
+    monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", AsyncMock())
+    monkeypatch.setattr(coordinator.device.battery, "async_update", AsyncMock())
+
+    await coordinator._async_update_data()
+
+    assert len(calls) == 3
+    assert coordinator._last_timeout_recovery is None
+    assert coordinator.last_success is not None
+
+
+async def test_reorder_budget_bounds_dead_link(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The reorder budget bounds a dead link and still triggers one reconnect."""
+    from time import monotonic
+    from unittest.mock import AsyncMock
+
+    from modbus_connection import ModbusTimeoutError
+    from modbus_connection.model import UpdateReport
+
+    import custom_components.marstek_modbus.coordinator as coordinator_module
+
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    calls: list[tuple[str, ...]] = []
+
+    async def fake_poll(names, report=None):
+        calls.append(tuple(names))
+        if len(calls) == 1:
+            raise ModbusTimeoutError("first timed out")
+        if len(calls) == 2:
+            await asyncio.sleep(2.0)
+            raise ModbusTimeoutError("rest timed out")
+        return UpdateReport(updated=set(names))
+
+    monkeypatch.setattr(coordinator.device, "async_poll", fake_poll)
+    monkeypatch.setattr(coordinator_module, "REORDER_BUDGET_SECONDS", 0.5)
+    monkeypatch.setattr(coordinator, "_hard_reconnect", AsyncMock())
+
+    start = monotonic()
+    await coordinator._async_update_data()
+    elapsed = monotonic() - start
+
+    assert len(calls) == 3
+    assert elapsed < 2.0
+
+
 async def test_reconnect_probe_succeeds_after_failures_and_recovers(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
@@ -483,6 +555,8 @@ async def test_reconnect_partial_report_resets_consecutive_timeouts(
 
     Without the reset, the counter keeps climbing on the reconnect tick and the
     next full timeout skips the first-component reorder and reconnects again.
+    The reordered poll now polls only the remaining sub-systems, so the second
+    tick must poll the rest once and must not reconnect a second time.
     """
     from unittest.mock import AsyncMock
 
@@ -493,39 +567,51 @@ async def test_reconnect_partial_report_resets_consecutive_timeouts(
     coordinator._last_polled.clear()
     coordinator._consecutive_timeout_ticks = REQUIRED_CONSECUTIVE_TIMEOUTS
     calls: list[tuple[str, ...]] = []
+    disconnect = AsyncMock()
 
     async def flaky_poll(names, report=None):
         calls.append(tuple(names))
         if len(calls) == 1:
             raise ModbusTimeoutError("battery timed out")
-        merged = report or UpdateReport()
+        if len(calls) == 2:
+            raise ModbusTimeoutError("rest timed out")
+        # Post-reconnect poll: the link is back, but grid is still slow.
         return UpdateReport(
-            updated=(merged.updated or set()) | {"battery"},
-            failed={**merged.failed, "grid": ModbusTimeoutError("grid still slow")},
+            updated=set(names) - {"grid"},
+            failed={"grid": ModbusTimeoutError("grid still slow")},
         )
 
     monkeypatch.setattr(coordinator.device, "async_poll", flaky_poll)
+    monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", disconnect)
     monkeypatch.setattr(coordinator.device.battery, "async_update", AsyncMock())
 
     await coordinator._async_update_data()
 
+    assert disconnect.await_count == 1
     assert coordinator._consecutive_timeout_ticks == 0
     assert coordinator.failed == {"grid"}
 
-    # Next tick still has one slow sub-system: the reorder must be attempted.
+    # Next tick still has one slow sub-system: the reorder must be attempted
+    # with only the remaining sub-systems, and must not reconnect again.
     coordinator._last_polled.clear()
     calls.clear()
 
-    async def still_flaky(names, report=None):
+    async def reorder_poll(names, report=None):
         calls.append(tuple(names))
-        raise ModbusTimeoutError("battery timed out")
+        if len(calls) == 1:
+            raise ModbusTimeoutError("battery timed out")
+        return UpdateReport(
+            updated=set(names),
+            failed={"battery": ModbusTimeoutError("battery timed out")},
+        )
 
-    monkeypatch.setattr(coordinator.device, "async_poll", still_flaky)
-    with pytest.raises(UpdateFailed):
-        await coordinator._async_update_data()
+    monkeypatch.setattr(coordinator.device, "async_poll", reorder_poll)
+    await coordinator._async_update_data()
 
     assert calls[0] == coordinator.polled
-    assert calls[1] == (*coordinator.polled[1:], coordinator.polled[0])
+    assert calls[1] == coordinator.polled[1:]
+    assert disconnect.await_count == 1
+    assert "battery" in coordinator.failed
 
 
 async def test_cooldown_boundary(setup_integration, monkeypatch) -> None:
@@ -687,7 +773,8 @@ async def test_first_component_timeout_reorders_after_two_ticks(
     await coordinator._async_update_data()
 
     assert calls[0] == coordinator.polled
-    assert calls[1] == (*coordinator.polled[1:], coordinator.polled[0])
+    assert calls[1] == coordinator.polled[1:]
+    assert "battery" not in calls[1]
     assert coordinator.failed == {"battery"}
     assert coordinator.last_success is not None
     disconnect.assert_not_awaited()
