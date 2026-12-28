@@ -531,7 +531,7 @@ async def test_first_read_timeout_polls_rest_once(
     await coordinator._async_update_data()
 
     disconnect.assert_not_awaited()
-    assert poll.await_count >= 2
+    assert poll.await_count == 2
     assert poll.await_args_list[0] == call(list(coordinator.polled))
     assert poll.await_args_list[1] == call(list(coordinator.polled[1:]))
     assert coordinator.failed == {"battery"}
