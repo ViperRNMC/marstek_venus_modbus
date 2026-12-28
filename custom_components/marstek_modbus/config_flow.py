@@ -174,10 +174,12 @@ class MarstekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
             if entry:
                 try:
-                    new_data = dict(entry.data)
-                    new_data[CONF_DEVICE_VERSION] = data.get(CONF_DEVICE_VERSION)
-                    self.hass.config_entries.async_update_entry(entry, data=new_data)
-                    return self.async_abort(reason="reauth_successful")
+                    return self.async_update_reload_and_abort(
+                        entry,
+                        data_updates={
+                            CONF_DEVICE_VERSION: data.get(CONF_DEVICE_VERSION)
+                        },
+                    )
                 except Exception as exc:
                     _LOGGER.error(
                         "Failed to update config entry during reauth: %s", exc
