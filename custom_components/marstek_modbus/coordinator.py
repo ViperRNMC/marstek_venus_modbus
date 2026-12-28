@@ -89,6 +89,9 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._groups = {"high": tuple(fast), "low": tuple(slow)}
         self._last_polled: dict[str, float] = {}
         self._last_timeout_recovery: float | None = None
+        # Set when the first component timed out and was handled by a rest-only
+        # reorder; it must not be retried by the generic timed-out retry.
+        self._reorder_first: str | None = None
         self._consecutive_timeout_ticks: int = 0
         self._consecutive_connection_ticks: int = 0
         self._refresh_cancels: dict[str, Callable[[], None]] = {}
@@ -205,6 +208,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         )
 
     async def _poll_names(self, names: tuple[str, ...]) -> UpdateReport:
+        self._reorder_first = None
         """Poll sub-systems, moving a first timeout behind the rest.
 
         ``Device.async_poll`` raises ``ModbusTimeoutError`` when the first read
@@ -244,6 +248,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                     f"{names[0]} timeout"
                 ) from err
             report.failed[names[0]] = err
+            self._reorder_first = names[0]
             return report
 
     async def _async_update_data(self) -> None:
@@ -322,23 +327,37 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             else:
                 self._consecutive_timeout_ticks = 0
             if timed_out:
-                try:
-                    report = await self.device.async_poll(timed_out, report=report)
-                except ModbusError as retry_err:
-                    _LOGGER.debug(
-                        "Retrying timed-out sub-systems failed for %s: %s",
-                        self.config_entry.title,
-                        retry_err,
-                    )
+                # A reorder already recorded the first component as failed and
+                # polled the rest; retrying it would duplicate its timeout.
+                retry_names = tuple(
+                    name for name in timed_out if name != self._reorder_first
+                )
+                if retry_names:
+                    try:
+                        report = await self.device.async_poll(
+                            retry_names, report=report
+                        )
+                    except ModbusError as retry_err:
+                        _LOGGER.debug(
+                            "Retrying timed-out sub-systems failed for %s: %s",
+                            self.config_entry.title,
+                            retry_err,
+                        )
+                    else:
+                        recovered = sum(name in report.updated for name in retry_names)
+                        _LOGGER.debug(
+                            "Retried %d timed-out sub-systems for %s "
+                            "(%d recovered, %d still failed)",
+                            len(retry_names),
+                            self.config_entry.title,
+                            recovered,
+                            len(retry_names) - recovered,
+                        )
                 else:
-                    recovered = sum(name in report.updated for name in timed_out)
                     _LOGGER.debug(
-                        "Retried %d timed-out sub-systems for %s "
-                        "(%d recovered, %d still failed)",
-                        len(timed_out),
+                        "Skipping retry of reordered first component %s for %s",
+                        self._reorder_first,
                         self.config_entry.title,
-                        recovered,
-                        len(timed_out) - recovered,
                     )
         except _ReorderTotalTimeout as err:
             now = monotonic()
