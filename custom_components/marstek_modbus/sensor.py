@@ -665,6 +665,9 @@ LAST_SUCCESS_DESCRIPTION = MarstekSensorEntityDescription(
     component="",
     entity_category=EntityCategory.DIAGNOSTIC,
     device_class=SensorDeviceClass.TIMESTAMP,
+    # This changes on every successful poll; keep it out of the default
+    # logbook/UI so it does not flood the activity log.
+    entity_registry_enabled_default=False,
 )
 
 HEALTH_STATUS_DESCRIPTION = MarstekSensorEntityDescription(
