@@ -865,16 +865,17 @@ async def test_last_successful_update_sensor_and_recovery_log(
         "sensor", DOMAIN, f"{setup_integration.entry_id}_last_successful_update"
     )
     assert sensor_id is not None
-    assert hass.states.get(sensor_id).state != STATE_UNAVAILABLE
+    # #344: this timestamp changes on every successful poll, so it is disabled
+    # by default to keep it out of the logbook/UI; users can enable it if needed.
+    assert er.async_get(hass).async_get(sensor_id).disabled is True
 
-    # After a failure the last known time stays visible.
+    # After a failure the coordinator keeps the last known time.
     coordinator._last_polled.clear()
     coordinator._consecutive_connection_ticks = 1
     unit.fail_requests(ModbusConnectionError())
     freezer.tick(timedelta(seconds=10))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get(sensor_id).state != STATE_UNAVAILABLE
 
     # On recovery the timestamp advances and a recovery log is emitted.
     caplog.set_level(logging.INFO)
@@ -885,7 +886,6 @@ async def test_last_successful_update_sensor_and_recovery_log(
     await hass.async_block_till_done()
 
     assert "Connection restored" in caplog.text
-    assert hass.states.get(sensor_id).state != STATE_UNAVAILABLE
 
 
 async def test_first_component_timeout_reorders_after_two_ticks(
