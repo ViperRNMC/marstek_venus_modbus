@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 
 from homeassistant.components.modbus import async_get_unit
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity_registry import EventEntityRegistryUpdatedData
+from homeassistant.helpers.event import async_track_entity_registry_updated_event
 from modbus_connection import ModbusTcpParams
 
 from . import binary_sensor, button, number, select, sensor, switch
@@ -36,6 +39,60 @@ _PLATFORM_DESCRIPTIONS = {
 }
 
 
+def _track_entity_enables(
+    hass: HomeAssistant, entry: MarstekConfigEntry, device: VenusDevice
+) -> None:
+    """Reload when a disabled entity of this entry is enabled.
+
+    The device is narrowed to the fields its enabled entities read at setup, so
+    an entity that is disabled by default (the RS485 switch, schedule switches)
+    would otherwise stay unreadable until a manual reload. Enabling one must
+    reload instead. Any other registry edit (name, area, icon) is ignored.
+    """
+    registry = er.async_get(hass)
+    tracked: set[str] = set()
+    disabled: set[str] = set()
+    for platform, descriptions in _PLATFORM_DESCRIPTIONS.items():
+        for description in descriptions(device):
+            entity_id = registry.async_get_entity_id(
+                platform, DOMAIN, f"{entry.entry_id}_{description.key}"
+            )
+            if entity_id is None:
+                continue
+            tracked.add(entity_id)
+            if registry.entities[entity_id].disabled_by is not None:
+                disabled.add(entity_id)
+    reload_task: asyncio.Task[bool] | None = None
+
+    @callback
+    def _async_entity_updated(event: Event[EventEntityRegistryUpdatedData]) -> None:
+        nonlocal reload_task
+        # The event carries the old values, so read the current entry.
+        entity_id = event.data["entity_id"]
+        if entity_id not in tracked:
+            return
+        if "disabled_by" not in event.data["changes"]:
+            return
+        if registry.entities[entity_id].disabled_by is not None:
+            disabled.add(entity_id)
+            return
+        if entity_id not in disabled:
+            return
+        disabled.discard(entity_id)
+        # Reload off the event so the platform can restore the entity; the new
+        # setup re-reads its fields and the listener is rebuilt.
+        if reload_task is None or reload_task.done():
+            reload_task = hass.create_task(
+                hass.config_entries.async_reload(entry.entry_id)
+            )
+
+    entry.async_on_unload(
+        async_track_entity_registry_updated_event(
+            hass, sorted(tracked), _async_entity_updated
+        )
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: MarstekConfigEntry) -> bool:
     """Set up a Marstek Venus battery from a config entry."""
     unit = async_get_unit(
@@ -61,6 +118,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: MarstekConfigEntry) -> b
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Rebuild the device when a user enables a disabled-by-default entity; the
+    # narrowed components would otherwise never read its registers.
+    _track_entity_enables(hass, entry, device)
     return True
 
 
