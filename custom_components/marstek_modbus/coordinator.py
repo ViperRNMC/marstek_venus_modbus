@@ -463,6 +463,12 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                             retry_err,
                         )
                     else:
+                        # Device.async_poll adds to the report it is given but
+                        # never removes an earlier failure, so a retried
+                        # sub-system that answered must not stay in ``failed``.
+                        for name in retry_names:
+                            if name in report.updated:
+                                report.failed.pop(name, None)
                         recovered = sum(name in report.updated for name in retry_names)
                         _LOGGER.debug(
                             "Retried %d timed-out sub-systems for %s "
@@ -482,7 +488,10 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             report = await self._handle_total_timeout(names, err, immediate=True)
             now = monotonic()
         except _ReorderTotalTimeout as err:
-            report = await self._handle_total_timeout(names, err, immediate=False)
+            # The first sub-system timed out and none of the rest answered:
+            # a confirmed total outage, so reconnect on this tick instead of
+            # spending a whole extra tick proving it.
+            report = await self._handle_total_timeout(names, err, immediate=True)
             now = monotonic()
         except ModbusTimeoutError as err:
             report = await self._handle_total_timeout(names, err, immediate=False)
@@ -523,10 +532,13 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
     ) -> UpdateReport:
         """Count a total timeout and reconnect when due.
 
-        Plain TimeoutErrors from the poll are reconnected immediately when the
-        recovery cooldown allows it, because they carry no per-component report
-        and indicate a connection-level failure. Modbus-timeout reports may
-        still be a slow sub-system, so they use the two-tick policy.
+        Plain TimeoutErrors (no per-component report) and a confirmed reorder
+        total (the first sub-system timed out and none of the rest answered)
+        are reconnected immediately when the recovery cooldown allows it,
+        because both indicate a connection-level/total failure. A bare
+        ModbusTimeout that is not a confirmed reorder total (for example a
+        single-sub-system poll) may be a slow sub-system, so it uses the
+        two-tick policy.
         """
         now = monotonic()
         self._consecutive_timeout_ticks += 1
