@@ -28,7 +28,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
         native_min_value=0,
         native_max_value=2500,
         native_step=50,
-        icon="mdi:battery-arrow-up-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekNumberEntityDescription(
@@ -38,7 +37,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
         native_min_value=0,
         native_max_value=2500,
         native_step=50,
-        icon="mdi:battery-arrow-down-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekNumberEntityDescription(
@@ -48,7 +46,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
         native_min_value=0,
         native_max_value=2500,
         native_step=50,
-        icon="mdi:battery-arrow-up-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekNumberEntityDescription(
@@ -58,7 +55,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
         native_min_value=0,
         native_max_value=2500,
         native_step=50,
-        icon="mdi:battery-arrow-down-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekNumberEntityDescription(
@@ -68,7 +64,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
         native_min_value=80,
         native_max_value=100,
         native_step=1,
-        icon="mdi:battery-arrow-up-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekNumberEntityDescription(
@@ -78,7 +73,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
         native_min_value=12,
         native_max_value=30,
         native_step=1,
-        icon="mdi:battery-arrow-down-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekNumberEntityDescription(
@@ -88,7 +82,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
         native_min_value=12,
         native_max_value=100,
         native_step=1,
-        icon="mdi:battery-sync-outline",
         entity_registry_enabled_default=False,
     ),
     *(
@@ -101,7 +94,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
             native_min_value=0,
             native_max_value=2358,
             native_step=1,
-            icon="mdi:clock-start",
             entity_registry_enabled_default=False,
         )
         for index in range(1, 7)
@@ -116,7 +108,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
             native_min_value=1,
             native_max_value=2359,
             native_step=1,
-            icon="mdi:clock-end",
             entity_registry_enabled_default=False,
         )
         for index in range(1, 7)
@@ -131,7 +122,6 @@ NUMBERS: tuple[MarstekNumberEntityDescription, ...] = (
             native_min_value=-2500,
             native_max_value=2500,
             native_step=1,
-            icon="mdi:cog",
             entity_registry_enabled_default=False,
         )
         for index in range(1, 7)

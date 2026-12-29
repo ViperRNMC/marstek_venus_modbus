@@ -102,24 +102,23 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
     MarstekSensorEntityDescription(
         key="device_name",
         component="identity",
-        icon="mdi:package-variant-closed",
+        entity_category=EntityCategory.DIAGNOSTIC,
     ),
     MarstekSensorEntityDescription(
         key="sn_code",
         component="identity",
+        entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
         key="software_version",
         component="versions",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:ticket-confirmation-outline",
     ),
     MarstekSensorEntityDescription(
         key="bms_version",
         component="versions",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:battery-check-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
@@ -127,20 +126,17 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         component="versions",
         value_fn=ems_version_number,
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:ticket-confirmation-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
         key="comm_module_firmware",
         component="comms",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:ticket-confirmation-outline",
     ),
     MarstekSensorEntityDescription(
         key="ble_mac_address",
         component="comms",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:bluetooth",
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
@@ -333,24 +329,21 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         key="inverter_state",
         component="inverter",
         value_fn=INVERTER_STATES.get,
-        icon="mdi:state-machine",
     ),
     MarstekSensorEntityDescription(
         key="fault_status",
         component="alarms",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:alert",
     ),
     MarstekSensorEntityDescription(
         key="alarm_status",
         component="alarms",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:alert",
     ),
     MarstekSensorEntityDescription(
         key="modbus_address",
         component="identity",
-        icon="mdi:home-automation",
+        entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
@@ -392,21 +385,18 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
         native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
         suggested_display_precision=0,
-        icon="mdi:wifi",
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
         key="bluetooth_status",
         component="network",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:bluetooth",
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
         key="vms_version",
         component="versions",
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:battery-check-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
@@ -415,14 +405,12 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=0,
-        icon="mdi:counter",
     ),
     MarstekSensorEntityDescription(
         key="device_ip",
         component="comms",
         value_fn=str,
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:ip-network",
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
@@ -430,7 +418,6 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         component="comms",
         value_fn=str,
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:ip-network-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekSensorEntityDescription(
@@ -576,7 +563,6 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         ),
         device_value_fn=lambda device: device.versions.firmware_version,
         entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:chip",
     ),
     MarstekSensorEntityDescription(
         key="round_trip_efficiency_total",
@@ -590,7 +576,6 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=PERCENTAGE,
-        icon="mdi:percent",
     ),
     MarstekSensorEntityDescription(
         key="round_trip_efficiency_monthly",
@@ -605,7 +590,6 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=PERCENTAGE,
-        icon="mdi:percent",
     ),
     MarstekSensorEntityDescription(
         key="conversion_efficiency",
@@ -632,7 +616,6 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         device_value_fn=_battery_cycles,
         entity_category=EntityCategory.DIAGNOSTIC,
         state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:counter",
     ),
     MarstekSensorEntityDescription(
         key="solar_power_total",
@@ -643,11 +626,8 @@ SENSORS: tuple[MarstekSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfPower.WATT,
-        icon="mdi:solar-power",
     ),
 )
-
-_EFFICIENCY_WITHOUT_CATEGORY = {"entity_category": None}
 
 OVERRIDES: dict[type[VenusDevice], dict[str, dict[str, Any]]] = {
     VenusEV12: {
@@ -671,9 +651,6 @@ OVERRIDES: dict[type[VenusDevice], dict[str, dict[str, Any]]] = {
     },
     VenusD: {
         "alarm_status": {"entity_registry_enabled_default": False},
-        "round_trip_efficiency_total": _EFFICIENCY_WITHOUT_CATEGORY,
-        "round_trip_efficiency_monthly": _EFFICIENCY_WITHOUT_CATEGORY,
-        "conversion_efficiency": _EFFICIENCY_WITHOUT_CATEGORY,
     },
 }
 
@@ -688,14 +665,12 @@ LAST_SUCCESS_DESCRIPTION = MarstekSensorEntityDescription(
     component="",
     entity_category=EntityCategory.DIAGNOSTIC,
     device_class=SensorDeviceClass.TIMESTAMP,
-    icon="mdi:clock-check-outline",
 )
 
 HEALTH_STATUS_DESCRIPTION = MarstekSensorEntityDescription(
     key="health_status",
     component="",
     entity_category=EntityCategory.DIAGNOSTIC,
-    icon="mdi:heart-pulse",
 )
 
 
@@ -738,7 +713,7 @@ class MarstekLastSuccessSensor(MarstekEntity, SensorEntity):
 
 
 class MarstekHealthSensor(MarstekEntity, SensorEntity):
-    """ok, degraded (partial failures) or link_lost (no successful poll)."""
+    """ok, degraded (partial/total single tick) or link_lost (confirmed/repeated outage)."""
 
     entity_description: MarstekSensorEntityDescription
 
@@ -747,7 +722,7 @@ class MarstekHealthSensor(MarstekEntity, SensorEntity):
         """Return the current health state."""
         if self.coordinator.last_success is None:
             return "link_lost"
-        if not self.coordinator.last_update_success:
+        if self.coordinator.link_lost:
             return "link_lost"
         if self.coordinator.failed:
             return "degraded"

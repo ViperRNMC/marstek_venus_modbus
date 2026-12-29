@@ -28,7 +28,6 @@ BUTTONS: tuple[MarstekButtonEntityDescription, ...] = (
         component="commands",
         entity_category=EntityCategory.DIAGNOSTIC,
         command=21930,
-        icon="mdi:restart",
         entity_registry_enabled_default=False,
     ),
     MarstekButtonEntityDescription(
@@ -36,7 +35,6 @@ BUTTONS: tuple[MarstekButtonEntityDescription, ...] = (
         component="commands",
         entity_category=EntityCategory.DIAGNOSTIC,
         command=21930,
-        icon="mdi:factory",
         entity_registry_enabled_default=False,
     ),
 )

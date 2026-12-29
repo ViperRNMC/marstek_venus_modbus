@@ -104,6 +104,8 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self.last_success: datetime | None = None
         # Sub-systems whose last read failed.
         self.failed: set[str] = set()
+        # Explicit link state: only a confirmed/repeated total outage may set this.
+        self.link_lost = False
         self.set_scan_intervals(scan_intervals(entry.options))
         entry.async_on_unload(self._cancel_refreshes)
 
@@ -128,8 +130,17 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         lost state. Repeated ticks while it is still active stay debug-level so
         a flaky link does not flood the log.
         """
+        registry = ir.async_get(self.hass)
+        issue = registry.async_get_issue(DOMAIN, self._connection_lost_issue_id())
+        if issue is not None and (
+            issue.dismissed_version is not None or not self._connection_lost_reported
+        ):
+            # A dismissed issue keeps its version in the registry; delete it
+            # and create a fresh one rather than resurrecting the old entity.
+            registry.async_delete(DOMAIN, self._connection_lost_issue_id())
+            self._connection_lost_reported = False
+            issue = None
         if self._connection_lost_reported:
-            registry = ir.async_get(self.hass)
             issue = registry.async_get_issue(DOMAIN, self._connection_lost_issue_id())
             if issue is not None and issue.dismissed_version is None:
                 _LOGGER.debug(
@@ -140,14 +151,13 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                     err,
                 )
                 return
-            # The issue was dismissed or removed: re-open the health alert on
-            # the next connection loss instead of staying silent.
             if issue is not None:
                 registry.async_ignore(
                     DOMAIN, self._connection_lost_issue_id(), ignore=False
                 )
             self._connection_lost_reported = False
         self._connection_lost_reported = True
+        self.link_lost = True
         _LOGGER.warning(
             "Cannot reach the battery (%s at %s:%s): %s",
             self.config_entry.title,
@@ -169,10 +179,14 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 "port": str(self.config_entry.data.get("port")),
             },
         )
+        # Push the new link state to sensors immediately; the next successful
+        # poll would otherwise be the first update after a reconnect failure.
+        self.async_update_listeners()
 
     def _clear_connection_lost(self) -> None:
         """Remove the repair issue when the battery answers again."""
         self._connection_lost_reported = False
+        self.link_lost = False
         registry = ir.async_get(self.hass)
         if (
             registry.async_get_issue(DOMAIN, self._connection_lost_issue_id())
@@ -373,12 +387,14 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             now = monotonic()
             self._consecutive_timeout_ticks += 1
             self._consecutive_connection_ticks = 0
+            self._mark_total_failure(names)
             if (
                 self._last_timeout_recovery is not None
                 and now - self._last_timeout_recovery
                 < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
             ):
-                self._report_connection_lost(err)
+                raise UpdateFailed(f"Error talking to the battery: {err}") from err
+            if self._consecutive_timeout_ticks < REQUIRED_CONSECUTIVE_TIMEOUTS:
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
             report = await self._reconnect_and_poll(names, err)
             now = monotonic()
@@ -386,12 +402,12 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             now = monotonic()
             self._consecutive_timeout_ticks += 1
             self._consecutive_connection_ticks = 0
+            self._mark_total_failure(names)
             if (
                 self._last_timeout_recovery is not None
                 and now - self._last_timeout_recovery
                 < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
             ):
-                self._report_connection_lost(err)
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
             if self._consecutive_timeout_ticks < REQUIRED_CONSECUTIVE_TIMEOUTS:
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
@@ -400,15 +416,14 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         except ModbusError as err:
             self._consecutive_timeout_ticks = 0
             self._consecutive_connection_ticks += 1
+            self._mark_total_failure(names)
             if (
                 self._last_timeout_recovery is not None
                 and now - self._last_timeout_recovery
                 < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
             ):
-                self._report_connection_lost(err)
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
             if self._consecutive_connection_ticks < 2:
-                self._report_connection_lost(err)
                 raise UpdateFailed(f"Error talking to the battery: {err}") from err
             report = await self._reconnect_and_poll(names, err)
             now = monotonic()
@@ -417,6 +432,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         if not report.updated:
             errors = list(report.failed.values())
             if not errors:
+                self._mark_total_failure(names)
                 raise UpdateFailed("Empty poll report: no sub-system updated or failed")
             self._report_connection_lost(errors[0])
             raise UpdateFailed(f"No sub-system answered: {errors[0]}") from errors[0]
@@ -427,6 +443,10 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._last_timeout_recovery = None
         self._consecutive_connection_ticks = 0
         self._clear_connection_lost()
+
+    def _mark_total_failure(self, names: Sequence[str]) -> None:
+        """Record a total tick as degraded without claiming a lost connection."""
+        self.failed.update(names)
 
     def _record(self, report: UpdateReport) -> None:
         for name in sorted(report.failed.keys() - self.failed):

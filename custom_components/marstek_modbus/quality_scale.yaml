@@ -42,7 +42,9 @@ rules:
   reauthentication-flow:
     status: exempt
     comment: No credentials; reauth only refreshes a missing device_version, while reconfiguration covers the rest.
-  test-coverage: todo
+  test-coverage:
+    status: done
+    comment: Coverage gate above 95% for all integration modules via pytest-cov in pyproject.toml.
   # Gold
   devices: done
   diagnostics: done
@@ -62,12 +64,12 @@ rules:
   dynamic-devices:
     status: exempt
     comment: No devices appear after setup; entities are created from the configured device.
-  entity-category: todo
-  entity-device-class: todo
+  entity-category: done
+  entity-device-class: done
   entity-disabled-by-default: done
   entity-translations: done
   exception-translations: done
-  icon-translations: todo
+  icon-translations: done
   reconfiguration-flow: done
   repair-issues: done
   stale-devices:

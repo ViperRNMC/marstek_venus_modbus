@@ -45,7 +45,6 @@ SWITCHES: tuple[MarstekSwitchEntityDescription, ...] = (
             entity_category=EntityCategory.CONFIG,
             command_on=1,
             command_off=0,
-            icon="mdi:power",
             entity_registry_enabled_default=False,
         )
         for index in range(1, 7)

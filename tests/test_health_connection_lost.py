@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -131,6 +132,75 @@ async def test_first_component_timeout_degrades(
     assert coordinator.failed == {"battery"}
     assert coordinator.last_success is not None
     disconnect.assert_not_awaited()
+
+
+async def test_single_total_timeout_degrades_without_reconnect(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    unit: MockModbusUnit,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One total timeout is degraded, not a reconnect or a link-loss issue."""
+    from unittest.mock import AsyncMock
+
+    from homeassistant.helpers import issue_registry as ir
+    from modbus_connection import ModbusTimeoutError
+
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    disconnect = AsyncMock()
+    monkeypatch.setattr(unit, "disconnect", disconnect)
+    monkeypatch.setattr(coordinator.device.battery, "async_update", AsyncMock())
+
+    async def always_times_out(names, report=None):
+        raise ModbusTimeoutError("total timeout")
+
+    monkeypatch.setattr(coordinator.device, "async_poll", always_times_out)
+
+    with pytest.raises(UpdateFailed, match="Error talking to the battery"):
+        await coordinator._async_update_data()
+
+    assert disconnect.await_count == 0
+    assert coordinator.link_lost is False
+    assert coordinator.failed == set(coordinator.polled)
+    assert (
+        ir.async_get(hass).async_get_issue(
+            DOMAIN, f"{setup_integration.entry_id}_{CONNECTION_LOST_ISSUE_KEY}"
+        )
+        is None
+    )
+
+
+async def test_partial_timeout_does_not_reconnect(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A partial report with one timeout stays degraded and skips reconnect."""
+    from unittest.mock import AsyncMock
+
+    from modbus_connection import ModbusTimeoutError
+    from modbus_connection.model import UpdateReport
+
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    disconnect = AsyncMock()
+
+    async def fake_poll(names, report=None):
+        merged = report or UpdateReport()
+        return UpdateReport(
+            updated=(merged.updated or set()) | {"battery"},
+            failed={**merged.failed, "grid": ModbusTimeoutError("grid slow")},
+        )
+
+    monkeypatch.setattr(coordinator.device, "async_poll", fake_poll)
+    monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", disconnect)
+
+    await coordinator._async_update_data()
+
+    assert disconnect.await_count == 0
+    assert coordinator.link_lost is False
+    assert "grid" in coordinator.failed
+    assert coordinator._consecutive_timeout_ticks == 0
 
 
 async def test_refresh_component_waits_for_poll(
@@ -274,17 +344,32 @@ async def test_second_write_readback_not_stolen(
     assert coordinator._pending_rs485_write is None
 
 
+async def _failing_reconnect() -> None:
+    raise ModbusConnectionError("probe failed")
+
+
+def _install_failing_reconnect(
+    monkeypatch: pytest.MonkeyPatch, coordinator: Any
+) -> None:
+    monkeypatch.setattr(coordinator, "_hard_reconnect", _failing_reconnect)
+
+
 async def test_connection_loss_creates_health_issue(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     caplog,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed poll opens the connection-lost repair issue."""
     entry = setup_integration
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry)) is None
     caplog.set_level(logging.WARNING)
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    coordinator._consecutive_connection_ticks = 1
+    _install_failing_reconnect(monkeypatch, coordinator)
 
     unit.fail_requests(ModbusConnectionError())
     freezer.tick(timedelta(seconds=10))
@@ -302,10 +387,15 @@ async def test_connection_loss_issue_reopens_after_dismissal(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     caplog,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A dismissed connection-lost issue re-opens on the next loss."""
     entry = setup_integration
     caplog.set_level(logging.WARNING)
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    coordinator._consecutive_connection_ticks = 1
+    _install_failing_reconnect(monkeypatch, coordinator)
 
     unit.fail_requests(ModbusConnectionError())
     freezer.tick(timedelta(seconds=10))
@@ -319,8 +409,11 @@ async def test_connection_loss_issue_reopens_after_dismissal(
     assert issue is not None
     assert issue.dismissed_version is not None
 
-    coordinator = setup_integration.runtime_data
-    coordinator._consecutive_connection_ticks = 0
+    coordinator._consecutive_connection_ticks = 1
+    coordinator._connection_lost_reported = True
+    coordinator._last_timeout_recovery = None
+    coordinator._last_polled.clear()
+    unit.fail_requests(ModbusConnectionError())
     freezer.tick(timedelta(seconds=10))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -336,9 +429,14 @@ async def test_connection_loss_issue_clears_on_recovery(
     freezer: FrozenDateTimeFactory,
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The issue disappears once the battery answers again."""
     entry = setup_integration
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    coordinator._consecutive_connection_ticks = 1
+    _install_failing_reconnect(monkeypatch, coordinator)
 
     unit.fail_requests(ModbusConnectionError())
     freezer.tick(timedelta(seconds=10))
@@ -359,9 +457,15 @@ async def test_recovery_after_failure_clears_entities(
     freezer: FrozenDateTimeFactory,
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Entities return to a real state after the battery recovers."""
     entry = setup_integration
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    coordinator._consecutive_connection_ticks = 1
+    _install_failing_reconnect(monkeypatch, coordinator)
+
     unit.fail_requests(ModbusConnectionError())
     freezer.tick(timedelta(seconds=10))
     async_fire_time_changed(hass)
@@ -471,11 +575,11 @@ async def test_reconnect_probe_budget_bounds_worst_case(
     assert monotonic() - start < 2.0
 
 
-async def test_reorder_total_timeout_reconnects_immediately(
+async def test_reorder_total_timeout_requires_two_ticks(
     setup_integration: MockConfigEntry,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed reorder means total loss: reconnect on the first tick, not the second."""
+    """A failed reorder is total, but reconnects on the second total tick."""
     from unittest.mock import AsyncMock
 
     from modbus_connection import ModbusTimeoutError
@@ -484,23 +588,31 @@ async def test_reorder_total_timeout_reconnects_immediately(
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
     calls: list[tuple[str, ...]] = []
+    disconnect = AsyncMock()
 
     async def fake_poll(names, report=None):
         calls.append(tuple(names))
-        if len(calls) == 1:
-            raise ModbusTimeoutError("first timed out")
-        if len(calls) == 2:
-            raise ModbusTimeoutError("rest timed out")
+        if len(calls) <= 4:
+            raise ModbusTimeoutError("reorder total timeout")
         return UpdateReport(updated=set(names))
 
     monkeypatch.setattr(coordinator.device, "async_poll", fake_poll)
-    monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", AsyncMock())
+    monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", disconnect)
     monkeypatch.setattr(coordinator.device.battery, "async_update", AsyncMock())
 
+    with pytest.raises(UpdateFailed, match="Error talking to the battery"):
+        await coordinator._async_update_data()
+
+    assert len(calls) == 2
+    assert coordinator.link_lost is False
+    assert coordinator.failed == set(coordinator.polled)
+    disconnect.assert_not_awaited()
+
+    coordinator._last_polled.clear()
     await coordinator._async_update_data()
 
-    assert len(calls) == 3
-    assert coordinator._last_timeout_recovery is None
+    assert len(calls) == 5
+    assert disconnect.await_count == 1
     assert coordinator.last_success is not None
 
 
@@ -519,6 +631,7 @@ async def test_reorder_budget_bounds_dead_link(
 
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
+    coordinator._consecutive_timeout_ticks = REQUIRED_CONSECUTIVE_TIMEOUTS
     calls: list[tuple[str, ...]] = []
 
     async def fake_poll(names, report=None):
@@ -540,6 +653,7 @@ async def test_reorder_budget_bounds_dead_link(
 
     assert len(calls) == 3
     assert elapsed < 2.0
+    assert coordinator.last_success is not None
 
 
 async def test_reconnect_probe_succeeds_after_failures_and_recovers(
@@ -560,7 +674,7 @@ async def test_reconnect_probe_succeeds_after_failures_and_recovers(
         side_effect=[
             ModbusTimeoutError("response timeout"),
             ModbusTimeoutError("reorder timeout"),
-            UpdateReport(updated={"battery"}),
+            UpdateReport(updated=set(coordinator.polled)),
         ]
     )
     disconnect = AsyncMock()
@@ -737,12 +851,14 @@ async def test_last_successful_update_sensor_and_recovery_log(
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
     caplog,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The last-successful-update sensor keeps the last known time and the
     recovery logs at info level."""
     import logging
 
     coordinator = setup_integration.runtime_data
+    _install_failing_reconnect(monkeypatch, coordinator)
     assert coordinator.last_success is not None
 
     sensor_id = er.async_get(hass).async_get_entity_id(
@@ -752,6 +868,8 @@ async def test_last_successful_update_sensor_and_recovery_log(
     assert hass.states.get(sensor_id).state != STATE_UNAVAILABLE
 
     # After a failure the last known time stays visible.
+    coordinator._last_polled.clear()
+    coordinator._consecutive_connection_ticks = 1
     unit.fail_requests(ModbusConnectionError())
     freezer.tick(timedelta(seconds=10))
     async_fire_time_changed(hass)
@@ -760,6 +878,7 @@ async def test_last_successful_update_sensor_and_recovery_log(
 
     # On recovery the timestamp advances and a recovery log is emitted.
     caplog.set_level(logging.INFO)
+    coordinator._last_polled.clear()
     unit.fail_requests(None)
     freezer.tick(timedelta(seconds=10))
     async_fire_time_changed(hass)
@@ -880,9 +999,11 @@ async def test_health_status_sensor_transitions(
     freezer: FrozenDateTimeFactory,
     setup_integration: MockConfigEntry,
     unit: MockModbusUnit,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The diagnostic sensor exposes OK, DEGRADED and LINK_LOST."""
     coordinator = setup_integration.runtime_data
+    _install_failing_reconnect(monkeypatch, coordinator)
     entity_id = er.async_get(hass).async_get_entity_id(
         "sensor", DOMAIN, f"{setup_integration.entry_id}_health_status"
     )
@@ -906,8 +1027,16 @@ async def test_health_status_sensor_transitions(
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "ok"
 
-    # Total loss: link lost.
+    # Total loss: first tick degrades, the repeated total tick reconnects/loss.
     unit.fail_requests(ModbusConnectionError())
+    coordinator._last_polled.clear()
+    freezer.tick(timedelta(seconds=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "degraded"
+
+    coordinator._consecutive_connection_ticks = 1
+    coordinator._last_polled.clear()
     freezer.tick(timedelta(seconds=10))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
