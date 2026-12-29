@@ -36,6 +36,10 @@ RECONNECT_PROBE_DELAY_SECONDS = 0.3
 RECONNECT_PROBE_BUDGET_SECONDS = 10.0
 # Budget for the follow-up poll that moves a slow first sub-system behind the rest.
 REORDER_BUDGET_SECONDS = 15.0
+# After this many consecutive timeouts a sub-system is skipped for a cooldown,
+# so one never-answering register cannot make every poll take minutes.
+UNRESPONSIVE_FAILURE_THRESHOLD = 2
+UNRESPONSIVE_COOLDOWN_SECONDS = 300.0
 
 # Repair issue reported in the device health panel when the battery is unreachable.
 CONNECTION_LOST_ISSUE_KEY = "connection_lost"
@@ -46,6 +50,10 @@ class _ReorderTotalTimeout(ModbusTimeoutError):
 
 
 type MarstekConfigEntry = ConfigEntry[MarstekCoordinator]
+
+
+class _SkippedComponent(ModbusError):
+    """A sub-system skipped while it is in an unresponsive cooldown."""
 
 
 def scan_intervals(options: Mapping[str, Any]) -> dict[str, int]:
@@ -102,6 +110,9 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._busy = asyncio.Lock()
         # When the battery last answered (for the last-successful-update sensor).
         self.last_success: datetime | None = None
+        # Consecutive timeouts per sub-system, and cooldown end for never-answering ones.
+        self._component_failures: dict[str, int] = {}
+        self._unresponsive: dict[str, float] = {}
         # Sub-systems whose last read failed.
         self.failed: set[str] = set()
         # Explicit link state: only a confirmed/repeated total outage may set this.
@@ -231,7 +242,50 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             f"Battery did not answer after reconnect: {self.config_entry.title}"
         )
 
+    def _pollable_names(
+        self, names: tuple[str, ...]
+    ) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        now = monotonic()
+        active = tuple(
+            name for name in names if self._unresponsive.get(name, 0.0) <= now
+        )
+        skipped = tuple(
+            name for name in names if self._unresponsive.get(name, 0.0) > now
+        )
+        return active, skipped
+
+    def _track_poll_outcomes(
+        self, names: tuple[str, ...], report: UpdateReport
+    ) -> None:
+        now = monotonic()
+        for name in names:
+            if name in report.updated:
+                self._component_failures[name] = 0
+                self._unresponsive.pop(name, None)
+                continue
+            error = report.failed.get(name)
+            if isinstance(error, _SkippedComponent):
+                continue
+            if isinstance(error, ModbusTimeoutError):
+                failures = self._component_failures.get(name, 0) + 1
+                self._component_failures[name] = failures
+                if failures >= UNRESPONSIVE_FAILURE_THRESHOLD:
+                    self._unresponsive[name] = now + UNRESPONSIVE_COOLDOWN_SECONDS
+
     async def _poll_names(self, names: tuple[str, ...]) -> UpdateReport:
+        active, skipped = self._pollable_names(names)
+        if not active and skipped:
+            # Probe once through the cooldown so a stale false positive cannot
+            # make the poll permanently empty.
+            active = list(names)
+            skipped = ()
+        report = await self._poll_names_inner(list(active))
+        for name in skipped:
+            report.failed[name] = _SkippedComponent(f"{name} skipped: unresponsive")
+        self._track_poll_outcomes(names, report)
+        return report
+
+    async def _poll_names_inner(self, names: Sequence[str]) -> UpdateReport:
         self._reorder_first = None
         """Poll sub-systems, moving a first timeout behind the rest.
 
