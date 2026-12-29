@@ -1156,3 +1156,23 @@ async def test_hard_reconnect_fails_after_plain_probe_timeouts(
         await coordinator._hard_reconnect()
 
     assert probe.await_count == 3
+
+
+async def test_readback_skips_cooling_down_component(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cooling-down component does not block its write readback."""
+    import time
+    from unittest.mock import AsyncMock
+
+    coordinator = setup_integration.runtime_data
+    coordinator._unresponsive["control"] = time.monotonic() + 60
+    coordinator._pending_rs485_write = ("value", object())
+    poll = AsyncMock()
+    monkeypatch.setattr(coordinator.device, "async_poll", poll)
+
+    await coordinator._async_refresh_component("control", None)
+
+    assert poll.await_count == 0
+    assert coordinator._pending_rs485_write is None

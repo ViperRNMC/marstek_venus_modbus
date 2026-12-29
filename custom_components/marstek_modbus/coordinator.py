@@ -276,7 +276,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             error = report.failed.get(name)
             if isinstance(error, _SkippedComponent):
                 continue
-            if isinstance(error, ModbusTimeoutError):
+            if isinstance(error, TimeoutError):
                 failures = self._component_failures.get(name, 0) + 1
                 self._component_failures[name] = failures
                 if failures >= UNRESPONSIVE_FAILURE_THRESHOLD:
@@ -285,8 +285,8 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
     async def _poll_names(self, names: tuple[str, ...]) -> UpdateReport:
         active, skipped = self._pollable_names(names)
         if not active and skipped:
-            # Probe once through the cooldown so a stale false positive cannot
-            # make the poll permanently empty.
+            # Probe once per poll through the cooldown so a stale false positive
+            # cannot make the poll permanently empty.
             active = list(names)
             skipped = ()
         report = await self._poll_names_inner(list(active))
@@ -523,10 +523,10 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
     ) -> UpdateReport:
         """Count a total timeout and reconnect when due.
 
-        Plain TimeoutErrors from the poll are reconnected immediately because
-        they carry no per-component report and indicate a connection-level
-        failure. Modbus-timeout reports may still be a slow sub-system, so they
-        use the two-tick policy.
+        Plain TimeoutErrors from the poll are reconnected immediately when the
+        recovery cooldown allows it, because they carry no per-component report
+        and indicate a connection-level failure. Modbus-timeout reports may
+        still be a slow sub-system, so they use the two-tick policy.
         """
         now = monotonic()
         self._consecutive_timeout_ticks += 1
@@ -599,6 +599,11 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                 return
             self._refresh_cancels.pop(component, None)
             pending = self._pending_rs485_write if component == "control" else None
+            if self._unresponsive.get(component, 0.0) > monotonic():
+                _LOGGER.debug("Skipping readback for %s: cooling down", component)
+                if pending is not None and self._pending_rs485_write is pending:
+                    self._pending_rs485_write = None
+                return
             try:
                 report = await self.device.async_poll((component,))
             except (ModbusError, TimeoutError) as err:
