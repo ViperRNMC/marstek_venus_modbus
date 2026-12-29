@@ -377,9 +377,9 @@ async def test_timeout_cluster_retries_failed_components_once(
             return first_report
         assert tuple(names) == ("identity", "versions", "control", "inverter")
         assert report is first_report
-        report.failed.pop("identity", None)
-        report.failed.pop("control", None)
-        report.failed.pop("inverter", None)
+        # Model modbus_connection.Device.async_poll: it adds to the report it
+        # is given but never removes an earlier failure, so the coordinator
+        # has to reconcile the retried names instead of trusting the merge.
         report.updated.update({"identity", "control", "inverter"})
         report.failed["versions"] = ModbusTimeoutError("versions retry timeout")
         return report

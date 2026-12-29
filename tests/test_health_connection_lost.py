@@ -134,35 +134,43 @@ async def test_first_component_timeout_degrades(
     disconnect.assert_not_awaited()
 
 
-async def test_single_total_timeout_degrades_without_reconnect(
+async def test_single_total_timeout_with_healthy_rest_degrades_without_reconnect(
     hass: HomeAssistant,
     setup_integration: MockConfigEntry,
-    unit: MockModbusUnit,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One total timeout is degraded, not a reconnect or a link-loss issue."""
+    """A first timeout the reorder answers is a partial tick, not a reconnect.
+
+    Only a failed reorder (no sub-system answered) is a confirmed total and
+    reconnects immediately; a healthy rest degrades the tick.
+    """
     from unittest.mock import AsyncMock
 
-    from homeassistant.helpers import issue_registry as ir
     from modbus_connection import ModbusTimeoutError
+    from modbus_connection.model import UpdateReport
 
     coordinator = setup_integration.runtime_data
     coordinator._last_polled.clear()
     disconnect = AsyncMock()
-    monkeypatch.setattr(unit, "disconnect", disconnect)
-    monkeypatch.setattr(coordinator.device.battery, "async_update", AsyncMock())
+    monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", disconnect)
 
-    async def always_times_out(names, report=None):
-        raise ModbusTimeoutError("total timeout")
+    calls = 0
 
-    monkeypatch.setattr(coordinator.device, "async_poll", always_times_out)
+    async def fake_poll(names, report=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ModbusTimeoutError("total timeout")
+        return UpdateReport(updated=set(names))
 
-    with pytest.raises(UpdateFailed, match="Error talking to the battery"):
-        await coordinator._async_update_data()
+    monkeypatch.setattr(coordinator.device, "async_poll", fake_poll)
 
+    await coordinator._async_update_data()
+
+    assert calls == 2  # full, then the bounded reorder of the rest
     assert disconnect.await_count == 0
     assert coordinator.link_lost is False
-    assert coordinator.failed == set(coordinator.polled)
+    assert coordinator.failed == {"battery"}
     assert (
         ir.async_get(hass).async_get_issue(
             DOMAIN, f"{setup_integration.entry_id}_{CONNECTION_LOST_ISSUE_KEY}"
@@ -575,11 +583,15 @@ async def test_reconnect_probe_budget_bounds_worst_case(
     assert monotonic() - start < 2.0
 
 
-async def test_reorder_total_timeout_requires_two_ticks(
+async def test_reorder_total_timeout_reconnects_immediately(
     setup_integration: MockConfigEntry,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed reorder is total, but reconnects on the second total tick."""
+    """A failed reorder is a confirmed total and reconnects on the first tick.
+
+    The rest of the poll answered nothing, so this is not a slow sub-system:
+    waiting a second tick would only delay recovery.
+    """
     from unittest.mock import AsyncMock
 
     from modbus_connection import ModbusTimeoutError
@@ -592,7 +604,7 @@ async def test_reorder_total_timeout_requires_two_ticks(
 
     async def fake_poll(names, report=None):
         calls.append(tuple(names))
-        if len(calls) <= 4:
+        if len(calls) <= 2:
             raise ModbusTimeoutError("reorder total timeout")
         return UpdateReport(updated=set(names))
 
@@ -600,20 +612,12 @@ async def test_reorder_total_timeout_requires_two_ticks(
     monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", disconnect)
     monkeypatch.setattr(coordinator.device.battery, "async_update", AsyncMock())
 
-    with pytest.raises(UpdateFailed, match="Error talking to the battery"):
-        await coordinator._async_update_data()
-
-    assert len(calls) == 2
-    assert coordinator.link_lost is False
-    assert coordinator.failed == set(coordinator.polled)
-    disconnect.assert_not_awaited()
-
-    coordinator._last_polled.clear()
     await coordinator._async_update_data()
 
-    assert len(calls) == 5
+    assert len(calls) == 3, "full poll, reorder poll, post-reconnect full poll"
     assert disconnect.await_count == 1
     assert coordinator.last_success is not None
+    assert coordinator.failed == set()
 
 
 async def test_reorder_budget_bounds_dead_link(
