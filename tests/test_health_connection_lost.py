@@ -1055,3 +1055,104 @@ async def test_health_status_sensor_transitions(
     coordinator.last_success = None
     coordinator.async_update_listeners()
     assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+
+
+async def test_plain_poll_timeout_reconnects_immediately(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plain TimeoutError from the poll is a total failure and reconnects now."""
+    from unittest.mock import AsyncMock
+
+    from modbus_connection.model import UpdateReport
+
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    calls: list[tuple[str, ...]] = []
+
+    async def fake_poll(names, report=None):
+        calls.append(tuple(names))
+        if len(calls) <= 2:
+            # First call: plain timeout. Second call: the reordered poll also
+            # fails, so the tick is a total plain-timeout failure.
+            raise TimeoutError("plain poll timeout")
+        return UpdateReport(updated=set(coordinator.polled))
+
+    monkeypatch.setattr(coordinator.device, "async_poll", fake_poll)
+    reconnect = AsyncMock(return_value=UpdateReport(updated=set(coordinator.polled)))
+    monkeypatch.setattr(coordinator, "_hard_reconnect", reconnect)
+
+    await coordinator._async_update_data()
+
+    assert reconnect.await_count == 1
+    assert coordinator.last_success is not None
+    assert coordinator._consecutive_timeout_ticks == 0
+
+
+async def test_plain_poll_timeout_reorders_without_reconnect(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plain first-component timeout degrades instead of reconnecting."""
+    from unittest.mock import AsyncMock
+
+    from modbus_connection.model import UpdateReport
+
+    coordinator = setup_integration.runtime_data
+    coordinator._last_polled.clear()
+    calls: list[tuple[str, ...]] = []
+
+    async def fake_poll(names, report=None):
+        calls.append(tuple(names))
+        if len(calls) == 1:
+            raise TimeoutError("plain first-component timeout")
+        return UpdateReport(updated=set(names))
+
+    monkeypatch.setattr(coordinator.device, "async_poll", fake_poll)
+    reconnect = AsyncMock()
+    monkeypatch.setattr(coordinator, "_hard_reconnect", reconnect)
+
+    await coordinator._async_update_data()
+
+    assert calls[0][0] == coordinator.polled[0]
+    assert calls[1] == coordinator.polled[1:]
+    assert coordinator.failed == {coordinator.polled[0]}
+    assert coordinator.last_success is not None
+    reconnect.assert_not_awaited()
+
+
+async def test_hard_reconnect_retries_plain_probe_timeout(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plain TimeoutError during a liveness probe is retried like ModbusError."""
+    from unittest.mock import AsyncMock
+
+    coordinator = setup_integration.runtime_data
+    monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", AsyncMock())
+    probe = AsyncMock(side_effect=[TimeoutError("plain probe"), None])
+    monkeypatch.setattr(coordinator.device.battery, "async_update", probe)
+
+    await coordinator._hard_reconnect()
+
+    assert probe.await_count == 2
+
+
+async def test_hard_reconnect_fails_after_plain_probe_timeouts(
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Repeated plain probe timeouts still surface as ModbusTimeoutError."""
+    from unittest.mock import AsyncMock
+
+    from modbus_connection import ModbusTimeoutError
+
+    coordinator = setup_integration.runtime_data
+    monkeypatch.setattr(coordinator.device.modbus_unit, "disconnect", AsyncMock())
+    probe = AsyncMock(side_effect=[TimeoutError("plain probe")] * 3)
+    monkeypatch.setattr(coordinator.device.battery, "async_update", probe)
+
+    with pytest.raises(ModbusTimeoutError):
+        await coordinator._hard_reconnect()
+
+    assert probe.await_count == 3

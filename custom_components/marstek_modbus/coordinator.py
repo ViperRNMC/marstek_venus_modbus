@@ -49,6 +49,16 @@ class _ReorderTotalTimeout(ModbusTimeoutError):
     """The first sub-system timed out and the remaining ones did not answer."""
 
 
+class _PlainTimeoutTotal(ModbusTimeoutError):
+    """The whole poll raised a plain TimeoutError with no usable partial report.
+
+    ``modbus_connection`` can leak ``asyncio.TimeoutError`` when its per-request
+    wait wins over the transport timeout. That error carries no per-component
+    outcome, so it must not be treated like a partial report or ignored; it is
+    a total failure and warrants a reconnect.
+    """
+
+
 type MarstekConfigEntry = ConfigEntry[MarstekCoordinator]
 
 
@@ -228,7 +238,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                     try:
                         await self.device.battery.async_update()
                         return
-                    except ModbusError as err:
+                    except (ModbusError, TimeoutError) as err:
                         _LOGGER.debug(
                             "Liveness probe attempt %d failed: %s", attempt, err
                         )
@@ -328,6 +338,37 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             report.failed[names[0]] = err
             self._reorder_first = names[0]
             return report
+        except TimeoutError as err:
+            # A plain TimeoutError from the poll is connection-level and carries
+            # no per-component report. Try the remaining components first; if
+            # they answer, the tick degrades rather than reconnecting.
+            if len(names) < 2:
+                raise _PlainTimeoutTotal(
+                    f"Poll timed out after {names[0]} timeout"
+                ) from err
+            if (
+                self._last_timeout_recovery is not None
+                and monotonic() - self._last_timeout_recovery
+                < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
+            ):
+                raise _PlainTimeoutTotal(
+                    f"Poll timed out after {names[0]} timeout during recovery cooldown"
+                ) from err
+            try:
+                async with asyncio.timeout(REORDER_BUDGET_SECONDS):
+                    report = await self.device.async_poll(names[1:])
+            except (TimeoutError, ModbusError) as exc:
+                raise _PlainTimeoutTotal(
+                    f"Poll timed out after {names[0]} timeout and reordered poll failed"
+                ) from exc
+            if not report.updated:
+                raise _PlainTimeoutTotal(
+                    f"Poll timed out after {names[0]} timeout and no "
+                    f"sub-system answered in the reordered poll"
+                ) from err
+            report.failed[names[0]] = err
+            self._reorder_first = names[0]
+            return report
 
     async def _async_update_data(self) -> None:
         async with self._busy:
@@ -391,7 +432,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
             timed_out = tuple(
                 name
                 for name, error in report.failed.items()
-                if isinstance(error, ModbusTimeoutError)
+                if isinstance(error, TimeoutError)
             )
             now = monotonic()
             if timed_out:
@@ -415,7 +456,7 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                         report = await self.device.async_poll(
                             retry_names, report=report
                         )
-                    except ModbusError as retry_err:
+                    except (ModbusError, TimeoutError) as retry_err:
                         _LOGGER.debug(
                             "Retrying timed-out sub-systems failed for %s: %s",
                             self.config_entry.title,
@@ -437,35 +478,14 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
                         self._reorder_first,
                         self.config_entry.title,
                     )
-        except _ReorderTotalTimeout as err:
+        except _PlainTimeoutTotal as err:
+            report = await self._handle_total_timeout(names, err, immediate=True)
             now = monotonic()
-            self._consecutive_timeout_ticks += 1
-            self._consecutive_connection_ticks = 0
-            self._mark_total_failure(names)
-            if (
-                self._last_timeout_recovery is not None
-                and now - self._last_timeout_recovery
-                < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
-            ):
-                raise UpdateFailed(f"Error talking to the battery: {err}") from err
-            if self._consecutive_timeout_ticks < REQUIRED_CONSECUTIVE_TIMEOUTS:
-                raise UpdateFailed(f"Error talking to the battery: {err}") from err
-            report = await self._reconnect_and_poll(names, err)
+        except _ReorderTotalTimeout as err:
+            report = await self._handle_total_timeout(names, err, immediate=False)
             now = monotonic()
         except ModbusTimeoutError as err:
-            now = monotonic()
-            self._consecutive_timeout_ticks += 1
-            self._consecutive_connection_ticks = 0
-            self._mark_total_failure(names)
-            if (
-                self._last_timeout_recovery is not None
-                and now - self._last_timeout_recovery
-                < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
-            ):
-                raise UpdateFailed(f"Error talking to the battery: {err}") from err
-            if self._consecutive_timeout_ticks < REQUIRED_CONSECUTIVE_TIMEOUTS:
-                raise UpdateFailed(f"Error talking to the battery: {err}") from err
-            report = await self._reconnect_and_poll(names, err)
+            report = await self._handle_total_timeout(names, err, immediate=False)
             now = monotonic()
         except ModbusError as err:
             self._consecutive_timeout_ticks = 0
@@ -497,6 +517,32 @@ class MarstekCoordinator(DataUpdateCoordinator[None]):
         self._last_timeout_recovery = None
         self._consecutive_connection_ticks = 0
         self._clear_connection_lost()
+
+    async def _handle_total_timeout(
+        self, names: tuple[str, ...], err: Exception, *, immediate: bool
+    ) -> UpdateReport:
+        """Count a total timeout and reconnect when due.
+
+        Plain TimeoutErrors from the poll are reconnected immediately because
+        they carry no per-component report and indicate a connection-level
+        failure. Modbus-timeout reports may still be a slow sub-system, so they
+        use the two-tick policy.
+        """
+        now = monotonic()
+        self._consecutive_timeout_ticks += 1
+        self._consecutive_connection_ticks = 0
+        self._mark_total_failure(names)
+        if (
+            self._last_timeout_recovery is not None
+            and now - self._last_timeout_recovery < TIMEOUT_RECOVERY_COOLDOWN_SECONDS
+        ):
+            raise UpdateFailed(f"Error talking to the battery: {err}") from err
+        if (
+            not immediate
+            and self._consecutive_timeout_ticks < REQUIRED_CONSECUTIVE_TIMEOUTS
+        ):
+            raise UpdateFailed(f"Error talking to the battery: {err}") from err
+        return await self._reconnect_and_poll(names, err)
 
     def _mark_total_failure(self, names: Sequence[str]) -> None:
         """Record a total tick as degraded without claiming a lost connection."""

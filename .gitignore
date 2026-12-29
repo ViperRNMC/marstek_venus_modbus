@@ -7,3 +7,5 @@ icon*
 logo*
 TODO.md
 .venv
+
+.coverage
