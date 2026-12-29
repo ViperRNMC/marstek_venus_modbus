@@ -7,9 +7,7 @@
 
 This is a custom HACS-compatible integration for Marstek Venus battery systems, using **Modbus TCP** via an RS485-to-WiFi gateway or direct Ethernet where supported (e.g. Venus E3). No YAML required. The integration provides sensors, switches and number controls to monitor and manage the battery directly from Home Assistant.
 
-> **Status:** `2026.12.5.b3` is in preparation on `release/12.5.b3` (not released yet). It includes the `#344` and `#338` fixes. Quality: Gold is complete; `strict-typing`/Platinum remains open.
-
-**Documentation:** [User guide](docs/user-guide.md) · [Modbus registers](docs/modbus-registers.md) · [Release notes](docs/releases.md) · [GitHub Issues](https://github.com/ViperRNMC/marstek_venus_modbus/issues)
+**Documentation:** [User guide](docs/user-guide.md) · [Modbus registers](docs/modbus-registers.md) · [Release notes](https://github.com/ViperRNMC/marstek_venus_modbus/releases) · [GitHub Issues](https://github.com/ViperRNMC/marstek_venus_modbus/issues)
 
 ## Requirements
 
