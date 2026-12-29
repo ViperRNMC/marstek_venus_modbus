@@ -1,0 +1,197 @@
+{
+  "entity": {
+    "sensor": {
+      "last_successful_update": {
+        "default": "mdi:clock-check-outline"
+      },
+      "health_status": {
+        "default": "mdi:heart-pulse"
+      },
+      "device_name": {
+        "default": "mdi:package-variant-closed"
+      },
+      "software_version": {
+        "default": "mdi:ticket-confirmation-outline"
+      },
+      "bms_version": {
+        "default": "mdi:battery-check-outline"
+      },
+      "ems_version": {
+        "default": "mdi:ticket-confirmation-outline"
+      },
+      "comm_module_firmware": {
+        "default": "mdi:ticket-confirmation-outline"
+      },
+      "ble_mac_address": {
+        "default": "mdi:bluetooth"
+      },
+      "inverter_state": {
+        "default": "mdi:state-machine"
+      },
+      "fault_status": {
+        "default": "mdi:alert"
+      },
+      "alarm_status": {
+        "default": "mdi:alert"
+      },
+      "modbus_address": {
+        "default": "mdi:home-automation"
+      },
+      "wifi_signal_strength": {
+        "default": "mdi:wifi"
+      },
+      "bluetooth_status": {
+        "default": "mdi:bluetooth"
+      },
+      "vms_version": {
+        "default": "mdi:battery-check-outline"
+      },
+      "battery_cycle_count": {
+        "default": "mdi:counter"
+      },
+      "device_ip": {
+        "default": "mdi:ip-network"
+      },
+      "gateway_ip": {
+        "default": "mdi:ip-network-outline"
+      },
+      "firmware_version": {
+        "default": "mdi:chip"
+      },
+      "round_trip_efficiency_total": {
+        "default": "mdi:percent"
+      },
+      "round_trip_efficiency_monthly": {
+        "default": "mdi:percent"
+      },
+      "battery_cycle_count_calc": {
+        "default": "mdi:counter"
+      },
+      "solar_power_total": {
+        "default": "mdi:solar-power"
+      }
+    },
+    "number": {
+      "set_charge_power": {
+        "default": "mdi:battery-arrow-up-outline"
+      },
+      "set_discharge_power": {
+        "default": "mdi:battery-arrow-down-outline"
+      },
+      "max_charge_power": {
+        "default": "mdi:battery-arrow-up-outline"
+      },
+      "max_discharge_power": {
+        "default": "mdi:battery-arrow-down-outline"
+      },
+      "charging_cutoff_capacity": {
+        "default": "mdi:battery-arrow-up-outline"
+      },
+      "discharging_cutoff_capacity": {
+        "default": "mdi:battery-arrow-down-outline"
+      },
+      "charge_to_soc": {
+        "default": "mdi:battery-sync-outline"
+      },
+      "schedule_1_start": {
+        "default": "mdi:clock-start"
+      },
+      "schedule_2_start": {
+        "default": "mdi:clock-start"
+      },
+      "schedule_3_start": {
+        "default": "mdi:clock-start"
+      },
+      "schedule_4_start": {
+        "default": "mdi:clock-start"
+      },
+      "schedule_5_start": {
+        "default": "mdi:clock-start"
+      },
+      "schedule_6_start": {
+        "default": "mdi:clock-start"
+      },
+      "schedule_1_end": {
+        "default": "mdi:clock-end"
+      },
+      "schedule_2_end": {
+        "default": "mdi:clock-end"
+      },
+      "schedule_3_end": {
+        "default": "mdi:clock-end"
+      },
+      "schedule_4_end": {
+        "default": "mdi:clock-end"
+      },
+      "schedule_5_end": {
+        "default": "mdi:clock-end"
+      },
+      "schedule_6_end": {
+        "default": "mdi:clock-end"
+      },
+      "schedule_1_mode": {
+        "default": "mdi:cog"
+      },
+      "schedule_2_mode": {
+        "default": "mdi:cog"
+      },
+      "schedule_3_mode": {
+        "default": "mdi:cog"
+      },
+      "schedule_4_mode": {
+        "default": "mdi:cog"
+      },
+      "schedule_5_mode": {
+        "default": "mdi:cog"
+      },
+      "schedule_6_mode": {
+        "default": "mdi:cog"
+      }
+    },
+    "binary_sensor": {
+      "wifi_status": {
+        "default": "mdi:check-network-outline"
+      },
+      "cloud_status": {
+        "default": "mdi:cloud-outline"
+      },
+      "discharge_limit_mode": {
+        "default": "mdi:battery-arrow-down-outline"
+      }
+    },
+    "button": {
+      "reset_device": {
+        "default": "mdi:restart"
+      },
+      "factory_reset": {
+        "default": "mdi:factory"
+      }
+    },
+    "switch": {
+      "backup_function": {
+        "default": "mdi:power"
+      },
+      "rs485_control_mode": {
+        "default": "mdi:power"
+      },
+      "schedule_1_enabled": {
+        "default": "mdi:power"
+      },
+      "schedule_2_enabled": {
+        "default": "mdi:power"
+      },
+      "schedule_3_enabled": {
+        "default": "mdi:power"
+      },
+      "schedule_4_enabled": {
+        "default": "mdi:power"
+      },
+      "schedule_5_enabled": {
+        "default": "mdi:power"
+      },
+      "schedule_6_enabled": {
+        "default": "mdi:power"
+      }
+    }
+  }
+}

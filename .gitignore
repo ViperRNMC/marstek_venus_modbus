@@ -3,6 +3,7 @@
 github.code-workspace
 custom_components/marstek_modbus/icon.png
 icon*
+!custom_components/marstek_modbus/icons.json
 logo*
 TODO.md
 .venv

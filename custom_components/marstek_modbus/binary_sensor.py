@@ -31,7 +31,6 @@ BINARY_SENSORS: tuple[MarstekBinarySensorEntityDescription, ...] = (
         component="network",
         entity_category=EntityCategory.DIAGNOSTIC,
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
-        icon="mdi:check-network-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekBinarySensorEntityDescription(
@@ -39,13 +38,11 @@ BINARY_SENSORS: tuple[MarstekBinarySensorEntityDescription, ...] = (
         component="network",
         entity_category=EntityCategory.DIAGNOSTIC,
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
-        icon="mdi:cloud-outline",
         entity_registry_enabled_default=False,
     ),
     MarstekBinarySensorEntityDescription(
         key="discharge_limit_mode",
         component="control",
-        icon="mdi:battery-arrow-down-outline",
         entity_registry_enabled_default=False,
     ),
 )
