@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import socket
 import threading
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
@@ -879,6 +880,338 @@ async def test_diagnostics_leave_out_the_mac_address(
     assert 31200 not in result["registers"]["holding"]
     assert "host" not in result
     assert "192.168.1.50" not in str(result)
+
+
+@pytest.mark.parametrize(
+    ("port", "unit_id", "expected"),
+    [(0, 1, "invalid_port"), (502, 0, "invalid_unit_id")],
+)
+async def test_config_flow_rejects_invalid_ranges(
+    hass: HomeAssistant,
+    port: int,
+    unit_id: int,
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The config flow rejects out-of-range ports and unit IDs before connecting."""
+    monkeypatch.setattr(
+        config_flow_module,
+        "async_test_modbus_connection",
+        AsyncMock(return_value=None),
+    )
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "host": "192.168.1.50",
+            "port": port,
+            "unit_id": unit_id,
+            "device_version": "E v3",
+        },
+    )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"]["base"] == expected
+
+
+async def test_config_flow_rejects_unresolvable_host(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hostname that cannot be resolved shows an invalid_host error."""
+
+    async def unresolved(_host: str) -> str:
+        raise socket.gaierror("nope")
+
+    monkeypatch.setattr(config_flow_module, "async_resolve_host", unresolved)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "host": "no-such-host.invalid",
+            "port": 502,
+            "unit_id": 1,
+            "device_version": "E v3",
+        },
+    )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"]["base"] == "invalid_host"
+
+
+async def test_config_flow_creates_entry_and_rejects_duplicate(
+    hass: HomeAssistant,
+    unit: MockModbusUnit,
+    mock_get_unit: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A working connection creates an entry, and the same one cannot be repeated."""
+
+    @asynccontextmanager
+    async def fake_temporary_unit(*args: object, **kwargs: object):
+        yield unit
+
+    monkeypatch.setattr(
+        config_flow_module,
+        "async_get_temporary_unit",
+        fake_temporary_unit,
+    )
+
+    async def fake_test(
+        hass_: HomeAssistant,
+        host: str,
+        port: int,
+        unit_id: int = 1,
+        timeout: float = DEFAULT_UNIT_TIMEOUT,
+    ) -> str | None:
+        return None
+
+    monkeypatch.setattr(config_flow_module, "async_test_modbus_connection", fake_test)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "host": "192.168.1.50",
+            "port": 502,
+            "unit_id": 1,
+            "device_version": "E v3",
+            "unit_timeout": 45,
+        },
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.data["host"] == "192.168.1.50"
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "host": "192.168.1.50",
+            "port": 502,
+            "unit_id": 1,
+            "device_version": "E v3",
+            "unit_timeout": 45,
+        },
+    )
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_reconfigure_invalid_and_valid(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reconfiguration validates before it updates the entry."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": "reconfigure", "entry_id": setup_integration.entry_id},
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "host": "192.168.1.50",
+            "port": 0,
+            "unit_id": 1,
+            "unit_timeout": 45,
+            "device_version": "E v3",
+        },
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"]["base"] == "invalid_port"
+
+    async def fake_test(
+        hass_: HomeAssistant,
+        host: str,
+        port: int,
+        unit_id: int = 1,
+        timeout: float = DEFAULT_UNIT_TIMEOUT,
+    ) -> str | None:
+        return None
+
+    monkeypatch.setattr(config_flow_module, "async_test_modbus_connection", fake_test)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": "reconfigure", "entry_id": setup_integration.entry_id},
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "host": "192.168.1.51",
+            "port": 503,
+            "unit_id": 2,
+            "unit_timeout": 60,
+            "device_version": "D",
+        },
+    )
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert setup_integration.data["host"] == "192.168.1.51"
+    assert setup_integration.data["port"] == 503
+    assert setup_integration.data["unit_id"] == 2
+    assert setup_integration.data["device_version"] == "D"
+
+
+async def test_options_connection_rejects_invalid_range(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+) -> None:
+    """The options connection step keeps the form when the port is invalid."""
+    result = await hass.config_entries.options.async_init(setup_integration.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "connection"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "host": "192.168.1.50",
+            "port": 0,
+            "unit_id": 1,
+            "unit_timeout": 45,
+            "device_version": "E v3",
+        },
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"]["base"] == "invalid_port"
+
+
+async def test_options_polling_migrates_legacy_keys(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+) -> None:
+    """Old medium/very_low polling options are mapped when the step opens."""
+    hass.config_entries.async_update_entry(
+        setup_integration,
+        options={"medium": 10, "very_low": 20},
+    )
+
+    result = await hass.config_entries.options.async_init(setup_integration.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "polling"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"high": 30, "low": 60}
+    )
+
+    assert result["type"] == FlowResultType.MENU
+    assert setup_integration.runtime_data.update_interval == timedelta(seconds=30)
+
+
+async def test_async_test_modbus_connection_success(
+    hass: HomeAssistant,
+    unit: MockModbusUnit,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A successful register read returns no error."""
+
+    @asynccontextmanager
+    async def fake_temporary_unit(*args: object, **kwargs: object):
+        yield unit
+
+    monkeypatch.setattr(
+        config_flow_module, "async_get_temporary_unit", fake_temporary_unit
+    )
+    unit.holding[32104] = 1
+
+    assert (
+        await config_flow_module.async_test_modbus_connection(
+            hass, "192.168.1.50", 502, 1, 45
+        )
+        is None
+    )
+
+
+async def test_async_test_modbus_connection_errors(
+    hass: HomeAssistant,
+    unit: MockModbusUnit,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty reads, timeouts and transport errors map to their config errors."""
+
+    @asynccontextmanager
+    async def fake_temporary_unit(*args: object, **kwargs: object):
+        yield unit
+
+    monkeypatch.setattr(
+        config_flow_module, "async_get_temporary_unit", fake_temporary_unit
+    )
+
+    original_read = unit.read_holding_registers
+    original_require = unit.require_timeout
+
+    monkeypatch.setattr(
+        unit,
+        "read_holding_registers",
+        AsyncMock(return_value=None),
+    )
+    assert (
+        await config_flow_module.async_test_modbus_connection(
+            hass, "192.168.1.50", 502, 1, 45
+        )
+        == "unit_id_no_response"
+    )
+
+    monkeypatch.setattr(
+        unit,
+        "require_timeout",
+        lambda timeout: (_ for _ in ()).throw(TimeoutError("timeout")),
+    )
+    assert (
+        await config_flow_module.async_test_modbus_connection(
+            hass, "192.168.1.50", 502, 1, 45
+        )
+        == "unit_id_no_response"
+    )
+
+    monkeypatch.setattr(unit, "read_holding_registers", original_read)
+    monkeypatch.setattr(unit, "require_timeout", original_require)
+    unit.fail_requests(ModbusConnectionError())
+    assert (
+        await config_flow_module.async_test_modbus_connection(
+            hass, "192.168.1.50", 502, 1, 45
+        )
+        == "cannot_connect"
+    )
+
+
+async def test_reauth_failure_shows_unknown_error(
+    hass: HomeAssistant,
+    setup_integration: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed reauth update keeps the flow open with an unknown error."""
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("update failed")
+
+    monkeypatch.setattr(
+        config_flow_module.MarstekConfigFlow,
+        "async_update_reload_and_abort",
+        boom,
+    )
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": "reauth", "entry_id": setup_integration.entry_id},
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"device_version": "A"}
+    )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"]["base"] == "unknown"
 
 
 @pytest.mark.parametrize(

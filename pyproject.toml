@@ -9,6 +9,7 @@ dependencies = []
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
+    "pytest-cov>=6",
     # Real Home Assistant plus its custom-component test harness.
     "pytest-homeassistant-custom-component",
     # Home Assistant's modbus integration requirements, at the versions the
@@ -27,6 +28,10 @@ package = false
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+addopts = "--cov=custom_components/marstek_modbus --cov-report=term-missing"
+
+[tool.coverage.report]
+fail_under = 95
 
 [tool.ruff]
 target-version = "py313"
