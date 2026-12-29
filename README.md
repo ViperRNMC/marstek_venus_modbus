@@ -9,9 +9,11 @@ This is a custom HACS-compatible integration for Marstek Venus battery systems, 
 
 ## 2026.12.5.b2 — beta
 
+- Includes the `#330` fix: no outer whole-poll `wait_for`; per-request `unit_timeout` only; first-component reordering; two-tick/180 s reconnect policy; one lock for polls/writes/readbacks; generation-guarded write readbacks; transition-only repair issue/logs; fixed reauth flow.
+- Quality: Gold is complete; `strict-typing`/Platinum remains open.
 - Dependency updates in the dev/test harness: `modbus-connection` 4.12.4 → 4.12.8 and `tmodbus` 0.6.2 → 1.1.0. These are not direct imports in this integration; the runtime unit comes from HA's `modbus` integration. `pymodbus` stays 3.13.1 for now: HA's `modbus` integration still expects `pymodbus.pdu.ModbusPDU`, which 3.17.0 removes, so #341 is blocked by the Home Assistant boundary. The manifest has no pip requirements; production still uses the Modbus integration versions HA provides unless HA updates them.
-- Tests: 86 passed with the updated stack; Ruff/format clean.
-- Not included: full Platinum, hardware/runtime certification, and root-cause fixes for #344/#345/#330/#338 without new logs/diagnostics.
+- Tests: 101 passed with 95.80% coverage; Ruff/format clean.
+- Not included: full Platinum, hardware/runtime certification, and root-cause fixes for #344/#345/#338/#323/#277 without new logs/diagnostics.
 
 ## 2026.12.5.b1 — beta
 

@@ -1,6 +1,6 @@
 # Marstek Venus Modbus — overzicht en status
 
-Status: 2026.12.5.b1. Tests: 101 passed, 95.8% coverage (`.venv/bin/pytest -q`). Dit is een werkoverzicht, geen hardware-certificering.
+Status: 2026.12.5.b2. Tests: 101 passed, 95.8% coverage (`.venv/bin/pytest -q`). Dit is een werkoverzicht, geen hardware-certificering.
 
 ## MockModbusUnit
 
